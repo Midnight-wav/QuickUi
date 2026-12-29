@@ -402,6 +402,7 @@ class $modify(QuickUiLoadingLayer, LoadingLayer) {
         if (!LoadingLayer::init(refresh)) return false;
         UiOverrideManager::get().applyLoadingLayerOverrides(this);
         CustomContentManager::get().renderElementsForLayer(this, "LoadingLayer");
+        ScriptManager::get().attachRunnerToLayer(this, "LoadingLayer");
         return true;
     }
 };

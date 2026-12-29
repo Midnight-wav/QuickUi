@@ -205,6 +205,11 @@ public:
         return true;
     }
 
+    void onEnter() override {
+        CCLayer::onEnter();
+        this->scheduleUpdate();
+    }
+
     void registerWithTouchDispatcher() override {
         CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, 0, false);
     }
@@ -324,12 +329,12 @@ public:
         }
     }
 
-    void runLivePreview(std::string const& targetKey, ElementScript const& previewScript) {
-        if (!m_container) return;
+    bool runLivePreview(std::string const& targetKey, ElementScript const& previewScript) {
+        if (!m_container) return false;
 
         // Reset just this target first (or find it if newly scripted!)
         CCNode* node = findOrBindNode(targetKey);
-        if (!node) return;
+        if (!node) return false;
 
         // Stop previous animations/threads for this target and restore its base state
         m_simpleAnims.erase(
@@ -364,6 +369,8 @@ public:
             // If user only wrote a WhenClicked Scratch script, preview it too!
             spawnScratchHats(targetKey, previewScript.scratchBlocks, ScratchBlockType::WhenClicked, "");
         }
+        this->scheduleUpdate();
+        return true;
     }
 
     void pauseAndReset() {
@@ -419,7 +426,23 @@ public:
         if (m_paused) return;
         dt = std::clamp(dt, 0.f, 0.05f);
 
-        // 1. Update Simple Rules
+        // Check if a scene fade transition (CCTransitionFade) is still playing!
+        // Instant 0s setup rules (like "#1 Move X: -300, 0s 0ms") run immediately so elements start off-screen
+        // with zero flicker, while timed animations wait until the fade-in finishes so they aren't hidden!
+        bool inSceneTransition = false;
+        if (auto running = CCDirector::get()->getRunningScene()) {
+            inSceneTransition = (typeinfo_cast<CCTransitionScene*>(running) != nullptr);
+        }
+
+        // 1. Update Simple Rules (same target + same action type execute sequentially in order!)
+        std::vector<std::pair<std::string, SimpleActionType>> busyChannels;
+        auto isChannelBusy = [&](std::string const& k, SimpleActionType act) {
+            for (auto const& [bk, bact] : busyChannels) {
+                if (bk == k && bact == act) return true;
+            }
+            return false;
+        };
+
         for (auto& anim : m_simpleAnims) {
             if (anim.finished) continue;
             auto nodeIt = m_nodes.find(anim.targetKey);
@@ -427,6 +450,17 @@ public:
                 anim.finished = true;
                 continue;
             }
+            if (isChannelBusy(anim.targetKey, anim.rule.action)) {
+                continue;
+            }
+
+            float dur = anim.rule.totalSeconds();
+            // Wait for scene fade transition before starting timed rules (instant 0s rules run immediately!)
+            if (inSceneTransition && dur > 0.0001f) {
+                busyChannels.push_back({ anim.targetKey, anim.rule.action });
+                continue;
+            }
+
             CCNode* node = nodeIt->second;
 
             if (!anim.initialized) {
@@ -443,7 +477,6 @@ public:
                 anim.endScaleY = anim.startScaleY * sy;
             }
 
-            float dur = anim.rule.totalSeconds();
             float rawT = 1.f;
             if (dur > 0.0001f) {
                 anim.elapsed += dt;
@@ -483,24 +516,30 @@ public:
                     anim.finished = true;
                 }
             }
+
+            if (!anim.finished) {
+                busyChannels.push_back({ anim.targetKey, anim.rule.action });
+            }
         }
         m_simpleAnims.erase(
             std::remove_if(m_simpleAnims.begin(), m_simpleAnims.end(), [](ActiveSimpleAnim const& a) { return a.finished; }),
             m_simpleAnims.end()
         );
 
-        // 2. Update Advanced Scratch Threads
-        std::vector<std::string> pendingBroadcasts;
-        for (size_t i = 0; i < m_threads.size(); ++i) {
-            stepThread(m_threads[i], dt, pendingBroadcasts);
-        }
-        m_threads.erase(
-            std::remove_if(m_threads.begin(), m_threads.end(), [](ScratchThread const& th) { return th.finished; }),
-            m_threads.end()
-        );
+        // 2. Update Advanced Scratch Threads (also wait for scene fade transition!)
+        if (!inSceneTransition) {
+            std::vector<std::string> pendingBroadcasts;
+            for (size_t i = 0; i < m_threads.size(); ++i) {
+                stepThread(m_threads[i], dt, pendingBroadcasts);
+            }
+            m_threads.erase(
+                std::remove_if(m_threads.begin(), m_threads.end(), [](ScratchThread const& th) { return th.finished; }),
+                m_threads.end()
+            );
 
-        for (auto const& msg : pendingBroadcasts) {
-            onBroadcast(msg);
+            for (auto const& msg : pendingBroadcasts) {
+                onBroadcast(msg);
+            }
         }
     }
 
@@ -1479,8 +1518,12 @@ void ScriptManager::removeScript(std::string const& targetKey) {
 
 std::vector<ElementScript> ScriptManager::getScriptsForLayer(std::string const& layerName) const {
     std::vector<ElementScript> out;
+    std::string customPrefix = fmt::format("custom::{}::", layerName);
+    std::string directPrefix = layerName + "::";
     for (auto const& [key, sc] : m_scripts) {
-        if (sc.layerName == layerName) {
+        if (sc.layerName == layerName
+            || key.starts_with(customPrefix)
+            || key.starts_with(directPrefix)) {
             out.push_back(sc);
         }
     }

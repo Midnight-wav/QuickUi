@@ -599,7 +599,7 @@ bool CodePropertiesPopup::init(EditableTarget target, OnScriptChangedCallback on
 
     if (auto existing = ScriptManager::get().getScript(m_target.key)) {
         m_draft = *existing;
-        if (m_draft.layerName.empty()) m_draft.layerName = layerName;
+        if (!layerName.empty()) m_draft.layerName = layerName;
     } else {
         m_draft.targetKey = m_target.key;
         m_draft.layerName = layerName;
@@ -1033,7 +1033,31 @@ void CodePropertiesPopup::onTestLive() {
             m_draft.targetKey,
             m_draft
         );
-        Notification::create("Playing live preview behind popup!", NotificationIcon::Info)->show();
+        // Compute total visible preview duration and briefly peek behind the popup so you can see it animate!
+        float totalDur = 0.f;
+        for (auto const& r : m_draft.simpleRules) {
+            totalDur += r.totalSeconds();
+        }
+        float peekSec = std::clamp(totalDur + 0.65f, 1.4f, 3.0f);
+
+        this->stopActionByTag(918273);
+        if (m_mainLayer) m_mainLayer->setVisible(false);
+        this->setOpacity(0);
+
+        Ref<CodePropertiesPopup> selfRef = this;
+        auto peekSeq = CCSequence::create(
+            CCDelayTime::create(peekSec),
+            CallFuncExt::create([selfRef]() {
+                if (!selfRef || !selfRef->getParent()) return;
+                if (selfRef->m_mainLayer) selfRef->m_mainLayer->setVisible(true);
+                selfRef->setOpacity(105);
+            }),
+            nullptr
+        );
+        peekSeq->setTag(918273);
+        this->runAction(peekSeq);
+
+        Notification::create("Testing live preview!", NotificationIcon::Info, 1.2f)->show();
     }
 }
 
