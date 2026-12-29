@@ -100,6 +100,8 @@ public:
         UiOverride const& ov,
         std::optional<asp::fs::Path> const& unsavedImagePath = std::nullopt
     );
+    // Fast in-place transform update (scale, offset X/Y, rotation) with ZERO disk I/O or texture reload!
+    void updateLiveTransform(EditableTarget const& target, UiOverride const& ov);
     void restoreTarget(EditableTarget const& target);
     void applyAllForLayer(cocos2d::CCNode* container, std::string const& layerName);
     void resetAllForLayer(cocos2d::CCNode* container, std::string const& layerName);

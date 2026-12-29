@@ -272,7 +272,6 @@ protected:
     struct LockedHudMenu {
         geode::Ref<cocos2d::CCMenu> menu;
         bool wasEnabled = true;
-        bool wasTouchEnabled = true;
     };
     std::vector<LockedHudMenu> m_lockedMenus;
 };

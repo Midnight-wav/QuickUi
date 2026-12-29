@@ -1684,10 +1684,9 @@ void LiveTransformOverlay::lockSceneMenus() {
     auto walkAndLock = [&](CCNode* node, auto&& self) -> void {
         if (!node || node == this) return;
         if (auto menu = typeinfo_cast<CCMenu*>(node)) {
-            if (menu->isEnabled() || menu->isTouchEnabled()) {
-                m_lockedMenus.push_back({ menu, menu->isEnabled(), menu->isTouchEnabled() });
+            if (menu->isEnabled()) {
+                m_lockedMenus.push_back({ menu, true });
                 menu->setEnabled(false);
-                menu->setTouchEnabled(false);
             }
             return;
         }
@@ -1704,7 +1703,6 @@ void LiveTransformOverlay::unlockSceneMenus() {
     for (auto const& st : m_lockedMenus) {
         if (st.menu) {
             st.menu->setEnabled(st.wasEnabled);
-            st.menu->setTouchEnabled(st.wasTouchEnabled);
         }
     }
     m_lockedMenus.clear();
@@ -1800,7 +1798,7 @@ void LiveTransformOverlay::onResetTransform(CCObject*) {
 
 void LiveTransformOverlay::applyCurrentTransformLive() {
     if (m_isBuiltin) {
-        UiOverrideManager::get().applyLiveOverrideToTarget(m_builtinTarget, m_builtinOverride);
+        UiOverrideManager::get().updateLiveTransform(m_builtinTarget, m_builtinOverride);
     } else if (m_hostContainer) {
         auto winSize = CCDirector::get()->getWinSize();
         if (auto root = m_hostContainer->getChildByID("quickui.quickui/custom-content-root")) {

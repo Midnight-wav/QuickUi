@@ -90,9 +90,8 @@ void QuickUiOverlay::lockUnderlyingMenus() {
                     }
                 }
             } else {
-                m_lockedMenus.push_back({ menu, menu->isEnabled(), menu->isTouchEnabled() });
+                m_lockedMenus.push_back({ menu, menu->isEnabled() });
                 menu->setEnabled(false);
-                menu->setTouchEnabled(false);
             }
             return;
         }
@@ -111,7 +110,6 @@ void QuickUiOverlay::unlockUnderlyingMenus() {
     for (auto const& st : m_lockedMenus) {
         if (st.menu) {
             st.menu->setEnabled(st.wasEnabled);
-            st.menu->setTouchEnabled(st.wasTouchEnabled);
         }
     }
     m_lockedMenus.clear();

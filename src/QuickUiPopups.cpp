@@ -855,6 +855,7 @@ void CustomImagePopup::onUploadClick(CCObject*) {
 void CustomImagePopup::updateNewPreview(asp::fs::Path const& imgPath) {
     if (!m_newPreviewHolder) return;
     m_newPreviewHolder->removeAllChildren();
+    m_previewSprite = nullptr;
 
     auto spr = UiOverrideManager::createSpriteFromImagePath(imgPath);
     if (!spr) {
@@ -866,9 +867,10 @@ void CustomImagePopup::updateNewPreview(asp::fs::Path const& imgPath) {
     }
 
     limitNodeSize(spr, { 156.f, 48.f }, 1.f, 0.05f);
-    // Reflect size slider proportionally inside the New UI card too (clamped so it doesn't overflow card)
+    m_previewBaseScale = spr->getScale();
     float cardScaleFactor = std::clamp(m_scaleMultiplier, 0.35f, 1.35f);
-    spr->setScale(spr->getScale() * cardScaleFactor);
+    spr->setScale(m_previewBaseScale * cardScaleFactor);
+    m_previewSprite = spr;
     m_newPreviewHolder->addChild(spr);
 }
 
@@ -884,6 +886,32 @@ void CustomImagePopup::applyLivePreviewToScreen() {
     previewOv.hidden = false;
 
     UiOverrideManager::get().applyLiveOverrideToTarget(m_target, previewOv, m_selectedSourcePath);
+    m_liveImageAttached = true;
+}
+
+void CustomImagePopup::updateLiveSizeOnly() {
+    if (m_previewSprite) {
+        float cardScaleFactor = std::clamp(m_scaleMultiplier, 0.35f, 1.35f);
+        m_previewSprite->setScale(m_previewBaseScale * cardScaleFactor);
+    }
+
+    if (!m_selectedSourcePath.has_value() && m_existingSavedFile.empty()) return;
+
+    // Attach the custom image once if not yet on the live node, then do zero-IO in-place scaling!
+    if (!m_liveImageAttached) {
+        applyLivePreviewToScreen();
+        return;
+    }
+
+    UiOverride previewOv = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
+    previewOv.mode = OverrideMode::CustomImage;
+    previewOv.customImageFile = m_existingSavedFile;
+    previewOv.keepAspectRatio = m_keepAspectRatio;
+    previewOv.scaleMultiplier = m_scaleMultiplier;
+    previewOv.opacity = 255;
+    previewOv.hidden = false;
+
+    UiOverrideManager::get().updateLiveTransform(m_target, previewOv);
 }
 
 void CustomImagePopup::syncSizeLabels() {
@@ -898,12 +926,7 @@ void CustomImagePopup::onSizeSlider(CCObject*) {
     m_scaleMultiplier = sliderToScale(m_sizeSlider->getValue());
     if (m_peekSlider) m_peekSlider->setValue(scaleToSlider(m_scaleMultiplier));
     syncSizeLabels();
-    applyLivePreviewToScreen();
-    if (m_selectedSourcePath.has_value()) {
-        updateNewPreview(*m_selectedSourcePath);
-    } else if (!m_existingSavedFile.empty()) {
-        updateNewPreview(UiOverrideManager::get().getImagesDir() / m_existingSavedFile);
-    }
+    updateLiveSizeOnly();
 }
 
 void CustomImagePopup::onPeekSlider(CCObject*) {
@@ -911,7 +934,7 @@ void CustomImagePopup::onPeekSlider(CCObject*) {
     m_scaleMultiplier = sliderToScale(m_peekSlider->getValue());
     if (m_sizeSlider) m_sizeSlider->setValue(scaleToSlider(m_scaleMultiplier));
     syncSizeLabels();
-    applyLivePreviewToScreen();
+    updateLiveSizeOnly();
 }
 
 void CustomImagePopup::onResetSize(CCObject*) {
@@ -919,7 +942,7 @@ void CustomImagePopup::onResetSize(CCObject*) {
     if (m_sizeSlider) m_sizeSlider->setValue(scaleToSlider(1.0f));
     if (m_peekSlider) m_peekSlider->setValue(scaleToSlider(1.0f));
     syncSizeLabels();
-    applyLivePreviewToScreen();
+    updateLiveSizeOnly();
 }
 
 void CustomImagePopup::onToggleLivePeek(CCObject*) {

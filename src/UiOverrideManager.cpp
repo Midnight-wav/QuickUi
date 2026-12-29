@@ -958,6 +958,101 @@ void UiOverrideManager::applyLiveOverrideToTarget(
     }
 }
 
+void UiOverrideManager::updateLiveTransform(EditableTarget const& target, UiOverride const& ov) {
+    auto node = target.node;
+    if (!node) return;
+
+    auto state = ensureOriginalState(target);
+    if (!state) return;
+
+    float scaleMult = std::clamp(ov.scaleMultiplier, 0.1f, 4.0f);
+
+    if (!target.isBackground) {
+        if (std::abs(ov.offsetX) > 0.25f || std::abs(ov.offsetY) > 0.25f) {
+            if (!state->hasAppliedPositionOffset) {
+                state->origPosition = node->getPosition();
+                state->hasAppliedPositionOffset = true;
+            }
+            node->setPosition({
+                state->origPosition.x + ov.offsetX,
+                state->origPosition.y + ov.offsetY
+            });
+        } else if (state->hasAppliedPositionOffset) {
+            node->setPosition(state->origPosition);
+            state->hasAppliedPositionOffset = false;
+        }
+        node->setRotation(state->origRotation + ov.rotation);
+    }
+
+    // Fast-path scaling on an already-attached custom sprite (ZERO disk I/O, ZERO GPU texture allocs!)
+    if (ov.mode == OverrideMode::CustomImage) {
+        if (target.isBackground) {
+            if (auto parent = node->getParent()) {
+                if (auto customBg = typeinfo_cast<CCSprite*>(parent->getChildByID(CUSTOM_BG_ID))) {
+                    auto winSize = CCDirector::get()->getWinSize();
+                    auto sprSize = customBg->getContentSize();
+                    if (sprSize.width > 0.f && sprSize.height > 0.f) {
+                        float sx = winSize.width / sprSize.width;
+                        float sy = winSize.height / sprSize.height;
+                        if (ov.keepAspectRatio) {
+                            customBg->setScale(std::max(sx, sy) * scaleMult);
+                        } else {
+                            customBg->setScaleX(sx * scaleMult);
+                            customBg->setScaleY(sy * scaleMult);
+                        }
+                    }
+                    return;
+                }
+            }
+        } else if (state->isMenuItemSprite || state->isLabel) {
+            if (auto customSpr = typeinfo_cast<CCSprite*>(node->getChildByID(CUSTOM_SPRITE_ID))) {
+                auto sprSize = customSpr->getContentSize();
+                if (sprSize.width > 0.f && sprSize.height > 0.f) {
+                    CCSize targetBox = state->origVisualSize;
+                    if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                        targetBox = state->isLabel ? CCSize(80.f, 24.f) : CCSize(42.f, 42.f);
+                    }
+                    float sx = (targetBox.width / sprSize.width) * scaleMult;
+                    float sy = (targetBox.height / sprSize.height) * scaleMult;
+                    if (ov.keepAspectRatio) {
+                        customSpr->setScale(std::min(sx, sy));
+                    } else {
+                        customSpr->setScaleX(sx);
+                        customSpr->setScaleY(sy);
+                    }
+                }
+                return;
+            }
+        } else if (state->isStandaloneSprite) {
+            if (auto spr = typeinfo_cast<CCSprite*>(node)) {
+                auto sprSize = spr->getContentSize();
+                if (sprSize.width > 0.f && sprSize.height > 0.f) {
+                    CCSize targetBox = state->origVisualSize;
+                    if (targetBox.width <= 1.f || targetBox.height <= 1.f) targetBox = sprSize;
+                    float signX = state->origScaleX < 0.f ? -1.f : 1.f;
+                    float signY = state->origScaleY < 0.f ? -1.f : 1.f;
+                    float sx = (targetBox.width / sprSize.width) * scaleMult;
+                    float sy = (targetBox.height / sprSize.height) * scaleMult;
+                    if (ov.keepAspectRatio) {
+                        float fit = std::min(sx, sy);
+                        spr->setScaleX(signX * fit);
+                        spr->setScaleY(signY * fit);
+                    } else {
+                        spr->setScaleX(signX * sx);
+                        spr->setScaleY(signY * sy);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    if (!target.isBackground) {
+        node->setScaleX(state->origScaleX * scaleMult);
+        node->setScaleY(state->origScaleY * scaleMult);
+    }
+}
+
 void UiOverrideManager::applyAllForLayer(CCNode* container, std::string const& layerName) {
     if (!container) return;
     auto targets = discoverEditableTargets(container, layerName);

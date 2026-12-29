@@ -98,6 +98,7 @@ protected:
 
     void updateNewPreview(asp::fs::Path const& imgPath);
     void applyLivePreviewToScreen();
+    void updateLiveSizeOnly();
     void updateContinueState();
     void syncSizeLabels();
 
@@ -110,8 +111,11 @@ protected:
     float m_scaleMultiplier = 1.0f;
     bool m_applied = false;
     bool m_livePeekActive = false;
+    bool m_liveImageAttached = false;
+    float m_previewBaseScale = 1.0f;
 
     cocos2d::CCNode* m_newPreviewHolder = nullptr;
+    cocos2d::CCSprite* m_previewSprite = nullptr;
     cocos2d::CCLabelBMFont* m_fileLabel = nullptr;
     cocos2d::CCLabelBMFont* m_sizeLabel = nullptr;
     Slider* m_sizeSlider = nullptr;

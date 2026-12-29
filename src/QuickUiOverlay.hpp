@@ -53,7 +53,6 @@ protected:
     struct LockedMenuState {
         geode::Ref<cocos2d::CCMenu> menu;
         bool wasEnabled = true;
-        bool wasTouchEnabled = true;
     };
     struct LockedItemState {
         geode::Ref<cocos2d::CCMenuItem> item;
