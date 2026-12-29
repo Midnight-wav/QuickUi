@@ -1,6 +1,7 @@
 #include "QuickUiPopups.hpp"
 #include "CustomContentManager.hpp"
 #include "CustomCreatorPopups.hpp"
+#include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
@@ -1125,19 +1126,17 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
     fontBox->setPosition({ 332.f, 138.f });
     m_mainLayer->addChild(fontBox, 1);
 
-    auto scroll = ScrollLayer::create({ 156.f, 142.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 254.f, 67.f });
-    m_mainLayer->addChild(scroll, 3);
+    auto scroll = createSmoothScroll({ 158.f, 142.f }, { 254.f, 67.f }, m_mainLayer, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     auto const& fonts = CustomContentManager::getGdFontPresets();
     float rowH = 26.f;
     float totalH = std::max(142.f, static_cast<float>(fonts.size()) * rowH + 4.f);
-    scroll->m_contentLayer->setContentSize({ 156.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-    auto fontMenu = CCMenu::create();
+    auto fontMenu = ScrollFriendlyMenu::create();
     fontMenu->setPosition({ 0.f, 0.f });
-    fontMenu->setContentSize({ 156.f, totalH });
+    fontMenu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(fontMenu);
 
     for (size_t i = 0; i < fonts.size(); ++i) {
@@ -1145,19 +1144,19 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
         float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 2.f;
 
         auto rowNode = CCNode::create();
-        rowNode->setContentSize({ 148.f, 22.f });
+        rowNode->setContentSize({ innerW - 6.f, 22.f });
         auto rowBg = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
         rowBg->setScale(0.5f);
-        rowBg->setContentSize({ 296.f, 44.f });
-        rowBg->setPosition({ 74.f, 11.f });
+        rowBg->setContentSize({ (innerW - 6.f) * 2.f, 44.f });
+        rowBg->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         rowBg->setColor({ 40, 45, 70 });
         rowBg->setOpacity(170);
         rowNode->addChild(rowBg);
 
         auto sample = CCLabelBMFont::create(fp.label.c_str(), fp.id.c_str());
         if (!sample) sample = CCLabelBMFont::create(fp.label.c_str(), "bigFont.fnt");
-        sample->limitLabelWidth(136.f, 0.42f, 0.14f);
-        sample->setPosition({ 74.f, 11.f });
+        sample->limitLabelWidth(innerW - 18.f, 0.42f, 0.14f);
+        sample->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         rowNode->addChild(sample, 2);
 
         std::string fontId = fp.id;
@@ -1165,7 +1164,7 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
             m_fontFile = fontId;
             this->updatePreview();
         });
-        btn->setPosition({ 78.f, y });
+        btn->setPosition({ innerW / 2.f, y });
         fontMenu->addChild(btn);
     }
     scroll->moveToTop();

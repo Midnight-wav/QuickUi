@@ -1,5 +1,6 @@
 #include "CustomCreatorPopups.hpp"
 #include "CustomMenuLayer.hpp"
+#include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/SliderThumb.hpp>
@@ -344,10 +345,8 @@ void CreateButtonPopup::rebuildVisualPicker() {
     m_visualArea->removeAllChildren();
 
     if (m_elem.buttonVisual == ButtonVisualMode::GdSprite) {
-        auto scroll = ScrollLayer::create({ 198.f, 138.f });
-        scroll->setAnchorPoint({ 0.f, 0.f });
-        scroll->setPosition({ 5.f, 5.f });
-        m_visualArea->addChild(scroll);
+        auto scroll = createSmoothScroll({ 198.f, 138.f }, { 5.f, 5.f }, m_visualArea, 3, true);
+        float innerW = scroll->getContentSize().width;
 
         auto cache = CCSpriteFrameCache::sharedSpriteFrameCache();
         std::vector<PresetOption> validPresets;
@@ -358,26 +357,26 @@ void CreateButtonPopup::rebuildVisualPicker() {
         }
 
         int cols = 4;
-        float cellW = 48.f;
+        float cellW = innerW / static_cast<float>(cols);
         float cellH = 46.f;
         int rows = static_cast<int>((validPresets.size() + cols - 1) / cols);
         float totalH = std::max(138.f, static_cast<float>(rows) * cellH + 6.f);
-        scroll->m_contentLayer->setContentSize({ 198.f, totalH });
+        scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-        auto menu = CCMenu::create();
+        auto menu = ScrollFriendlyMenu::create();
         menu->setPosition({ 0.f, 0.f });
-        menu->setContentSize({ 198.f, totalH });
+        menu->setContentSize({ innerW, totalH });
         scroll->m_contentLayer->addChild(menu);
 
         for (size_t i = 0; i < validPresets.size(); ++i) {
             int r = static_cast<int>(i) / cols;
             int c = static_cast<int>(i) % cols;
-            float x = 27.f + static_cast<float>(c) * cellW;
+            float x = (static_cast<float>(c) + 0.5f) * cellW;
             float y = totalH - (static_cast<float>(r) + 0.5f) * cellH - 3.f;
 
             auto spr = CCSprite::createWithSpriteFrameName(validPresets[i].id.c_str());
             if (!spr) continue;
-            limitNodeSize(spr, { 36.f, 36.f }, 1.f, 0.1f);
+            limitNodeSize(spr, { 34.f, 34.f }, 1.f, 0.1f);
 
             std::string sprId = validPresets[i].id;
             auto item = CCMenuItemExt::createSpriteExtra(spr, [this, sprId](CCMenuItemSpriteExtra*) {
@@ -460,20 +459,18 @@ void CreateButtonPopup::rebuildActionPicker() {
     if (!m_actionArea) return;
     m_actionArea->removeAllChildren();
 
-    auto scroll = ScrollLayer::create({ 204.f, 138.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 5.f, 5.f });
-    m_actionArea->addChild(scroll);
+    auto scroll = createSmoothScroll({ 204.f, 138.f }, { 5.f, 5.f }, m_actionArea, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     if (m_elem.actionType == ButtonActionType::GdMenu) {
         auto const& dests = CustomContentManager::getGdMenuDestinations();
         float rowH = 26.f;
         float totalH = std::max(138.f, static_cast<float>(dests.size()) * rowH + 6.f);
-        scroll->m_contentLayer->setContentSize({ 204.f, totalH });
+        scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-        auto menu = CCMenu::create();
+        auto menu = ScrollFriendlyMenu::create();
         menu->setPosition({ 0.f, 0.f });
-        menu->setContentSize({ 204.f, totalH });
+        menu->setContentSize({ innerW, totalH });
         scroll->m_contentLayer->addChild(menu);
 
         for (size_t i = 0; i < dests.size(); ++i) {
@@ -481,15 +478,15 @@ void CreateButtonPopup::rebuildActionPicker() {
             bool selected = (m_elem.actionTarget == dests[i].id);
 
             auto rowNode = CCNode::create();
-            rowNode->setContentSize({ 194.f, 22.f });
-            auto bg = makeInset({ 194.f, 22.f }, selected ? 180 : 120);
-            bg->setPosition({ 97.f, 11.f });
+            rowNode->setContentSize({ innerW - 6.f, 22.f });
+            auto bg = makeInset({ innerW - 6.f, 22.f }, selected ? 180 : 120);
+            bg->setPosition({ (innerW - 6.f) / 2.f, 11.f });
             bg->setColor(selected ? ccColor3B{ 35, 135, 65 } : ccColor3B{ 25, 30, 50 });
             rowNode->addChild(bg);
 
             auto lbl = CCLabelBMFont::create(dests[i].label.c_str(), "bigFont.fnt");
-            lbl->limitLabelWidth(180.f, 0.32f, 0.14f);
-            lbl->setPosition({ 97.f, 11.f });
+            lbl->limitLabelWidth(innerW - 18.f, 0.32f, 0.14f);
+            lbl->setPosition({ (innerW - 6.f) / 2.f, 11.f });
             rowNode->addChild(lbl, 2);
 
             std::string targetId = dests[i].id;
@@ -499,7 +496,7 @@ void CreateButtonPopup::rebuildActionPicker() {
                 this->rebuildActionPicker();
                 this->updatePreview();
             });
-            btn->setPosition({ 102.f, y });
+            btn->setPosition({ innerW / 2.f, y });
             menu->addChild(btn);
         }
         scroll->moveToTop();
@@ -511,20 +508,19 @@ void CreateButtonPopup::rebuildActionPicker() {
     auto menus = CustomContentManager::get().getCustomMenus();
     float rowH = 28.f;
     float totalH = std::max(138.f, static_cast<float>(menus.size() + 1) * rowH + 8.f);
-    scroll->m_contentLayer->setContentSize({ 204.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-    auto menu = CCMenu::create();
+    auto menu = ScrollFriendlyMenu::create();
     menu->setPosition({ 0.f, 0.f });
-    menu->setContentSize({ 204.f, totalH });
+    menu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(menu);
 
-    // Row 0: + Create New Custom Menu!
     auto newSpr = ButtonSprite::create("+ Create New Custom Menu", "goldFont.fnt", "GJ_button_01.png", 0.65f);
-    newSpr->setScale(0.58f);
+    newSpr->setScale(0.55f);
     auto newBtn = CCMenuItemExt::createSpriteExtra(newSpr, [this](CCMenuItemSpriteExtra*) {
         this->onCreateNewCustomMenuInline();
     });
-    newBtn->setPosition({ 102.f, totalH - 16.f });
+    newBtn->setPosition({ innerW / 2.f, totalH - 16.f });
     menu->addChild(newBtn);
 
     for (size_t i = 0; i < menus.size(); ++i) {
@@ -532,15 +528,15 @@ void CreateButtonPopup::rebuildActionPicker() {
         bool selected = (m_elem.actionType == ButtonActionType::CustomMenu && m_elem.actionTarget == menus[i].id);
 
         auto rowNode = CCNode::create();
-        rowNode->setContentSize({ 194.f, 24.f });
-        auto bg = makeInset({ 194.f, 24.f }, selected ? 180 : 120);
-        bg->setPosition({ 97.f, 12.f });
+        rowNode->setContentSize({ innerW - 6.f, 24.f });
+        auto bg = makeInset({ innerW - 6.f, 24.f }, selected ? 180 : 120);
+        bg->setPosition({ (innerW - 6.f) / 2.f, 12.f });
         bg->setColor(selected ? ccColor3B{ 35, 135, 65 } : ccColor3B{ 25, 40, 75 });
         rowNode->addChild(bg);
 
         auto lbl = CCLabelBMFont::create(menus[i].name.c_str(), "bigFont.fnt");
-        lbl->limitLabelWidth(180.f, 0.34f, 0.14f);
-        lbl->setPosition({ 97.f, 12.f });
+        lbl->limitLabelWidth(innerW - 18.f, 0.34f, 0.14f);
+        lbl->setPosition({ (innerW - 6.f) / 2.f, 12.f });
         rowNode->addChild(lbl, 2);
 
         std::string mid = menus[i].id;
@@ -550,7 +546,7 @@ void CreateButtonPopup::rebuildActionPicker() {
             this->rebuildActionPicker();
             this->updatePreview();
         });
-        btn->setPosition({ 102.f, y });
+        btn->setPosition({ innerW / 2.f, y });
         menu->addChild(btn);
     }
 
@@ -796,34 +792,32 @@ bool CreateTextPopup::init(
     fntBox->setPosition({ 342.f, 142.f });
     m_mainLayer->addChild(fntBox, 1);
 
-    auto scroll = ScrollLayer::create({ 166.f, 150.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 259.f, 67.f });
-    m_mainLayer->addChild(scroll, 3);
+    auto scroll = createSmoothScroll({ 168.f, 150.f }, { 259.f, 67.f }, m_mainLayer, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     auto const& fonts = CustomContentManager::getGdFontPresets();
     float rowH = 26.f;
     float totalH = std::max(150.f, static_cast<float>(fonts.size()) * rowH + 6.f);
-    scroll->m_contentLayer->setContentSize({ 166.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-    auto fMenu = CCMenu::create();
+    auto fMenu = ScrollFriendlyMenu::create();
     fMenu->setPosition({ 0.f, 0.f });
-    fMenu->setContentSize({ 166.f, totalH });
+    fMenu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(fMenu);
 
     for (size_t i = 0; i < fonts.size(); ++i) {
         float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
         auto row = CCNode::create();
-        row->setContentSize({ 156.f, 22.f });
-        auto rbg = makeInset({ 156.f, 22.f }, 130);
-        rbg->setPosition({ 78.f, 11.f });
+        row->setContentSize({ innerW - 6.f, 22.f });
+        auto rbg = makeInset({ innerW - 6.f, 22.f }, 130);
+        rbg->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         rbg->setColor({ 35, 42, 68 });
         row->addChild(rbg);
 
         auto sample = CCLabelBMFont::create(fonts[i].label.c_str(), fonts[i].id.c_str());
         if (!sample) sample = CCLabelBMFont::create(fonts[i].label.c_str(), "bigFont.fnt");
-        sample->limitLabelWidth(144.f, 0.42f, 0.14f);
-        sample->setPosition({ 78.f, 11.f });
+        sample->limitLabelWidth(innerW - 18.f, 0.42f, 0.14f);
+        sample->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         row->addChild(sample, 2);
 
         std::string fId = fonts[i].id;
@@ -831,7 +825,7 @@ bool CreateTextPopup::init(
             m_elem.fontFile = fId;
             this->updatePreview();
         });
-        btn->setPosition({ 83.f, y });
+        btn->setPosition({ innerW / 2.f, y });
         fMenu->addChild(btn);
     }
     scroll->moveToTop();
@@ -1172,18 +1166,16 @@ void CreateLevelListPopup::rebuildLevelsPreview() {
         return;
     }
 
-    auto scroll = ScrollLayer::create({ 368.f, 112.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 5.f, 5.f });
-    m_listArea->addChild(scroll);
+    auto scroll = createSmoothScroll({ 368.f, 112.f }, { 5.f, 5.f }, m_listArea, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     float rowH = 28.f;
     float totalH = std::max(112.f, static_cast<float>(m_elem.levels.size()) * rowH + 4.f);
-    scroll->m_contentLayer->setContentSize({ 368.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-    auto menu = CCMenu::create();
+    auto menu = ScrollFriendlyMenu::create();
     menu->setPosition({ 0.f, 0.f });
-    menu->setContentSize({ 368.f, totalH });
+    menu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(menu, 2);
 
     for (size_t i = 0; i < m_elem.levels.size(); ++i) {
@@ -1192,7 +1184,7 @@ void CreateLevelListPopup::rebuildLevelsPreview() {
 
         auto rowBg = CCLayerColor::create(
             (i % 2 == 0) ? ccColor4B{ 140, 76, 38, 195 } : ccColor4B{ 170, 98, 52, 195 },
-            364.f,
+            innerW - 4.f,
             24.f
         );
         rowBg->setPosition({ 2.f, y - 12.f });
@@ -1203,7 +1195,7 @@ void CreateLevelListPopup::rebuildLevelsPreview() {
             : fmt::format("{} by {} ({})", lv.name, lv.creator, lv.levelID);
         auto lbl = CCLabelBMFont::create(line.c_str(), "bigFont.fnt");
         lbl->setAnchorPoint({ 0.f, 0.5f });
-        lbl->limitLabelWidth(308.f, 0.34f, 0.14f);
+        lbl->limitLabelWidth(innerW - 50.f, 0.34f, 0.14f);
         lbl->setPosition({ 10.f, y });
         scroll->m_contentLayer->addChild(lbl, 1);
 
@@ -1216,7 +1208,7 @@ void CreateLevelListPopup::rebuildLevelsPreview() {
                 this->rebuildLevelsPreview();
             }
         });
-        rmBtn->setPosition({ 348.f, y });
+        rmBtn->setPosition({ innerW - 18.f, y });
         menu->addChild(rmBtn);
     }
 
@@ -1313,18 +1305,16 @@ void CustomMenusPopup::rebuildMenuList() {
         return;
     }
 
-    auto scroll = ScrollLayer::create({ 356.f, 142.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 5.f, 5.f });
-    m_listHolder->addChild(scroll);
+    auto scroll = createSmoothScroll({ 356.f, 142.f }, { 5.f, 5.f }, m_listHolder, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     float rowH = 34.f;
     float totalH = std::max(142.f, static_cast<float>(menus.size()) * rowH + 6.f);
-    scroll->m_contentLayer->setContentSize({ 356.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
-    auto menu = CCMenu::create();
+    auto menu = ScrollFriendlyMenu::create();
     menu->setPosition({ 0.f, 0.f });
-    menu->setContentSize({ 356.f, totalH });
+    menu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(menu, 2);
 
     for (size_t i = 0; i < menus.size(); ++i) {
@@ -1333,7 +1323,7 @@ void CustomMenusPopup::rebuildMenuList() {
 
         auto rowBg = CCLayerColor::create(
             (i % 2 == 0) ? ccColor4B{ 30, 58, 125, 200 } : ccColor4B{ 38, 72, 148, 200 },
-            352.f,
+            innerW - 4.f,
             30.f
         );
         rowBg->setPosition({ 2.f, y - 15.f });
@@ -1341,7 +1331,7 @@ void CustomMenusPopup::rebuildMenuList() {
 
         auto nameLbl = CCLabelBMFont::create(def.name.c_str(), "bigFont.fnt");
         nameLbl->setAnchorPoint({ 0.f, 0.5f });
-        nameLbl->limitLabelWidth(175.f, 0.40f, 0.16f);
+        nameLbl->limitLabelWidth(innerW - 172.f, 0.40f, 0.16f);
         nameLbl->setPosition({ 10.f, y });
         scroll->m_contentLayer->addChild(nameLbl, 1);
 
@@ -1354,7 +1344,7 @@ void CustomMenusPopup::rebuildMenuList() {
                 CCDirector::get()->pushScene(CCTransitionFade::create(0.35f, sc));
             }
         });
-        editBtn->setPosition({ 238.f, y });
+        editBtn->setPosition({ innerW - 114.f, y });
         menu->addChild(editBtn);
 
         auto openSpr = ButtonSprite::create("Open", "goldFont.fnt", "GJ_button_02.png", 0.7f);
@@ -1365,7 +1355,7 @@ void CustomMenusPopup::rebuildMenuList() {
                 CCDirector::get()->pushScene(CCTransitionFade::create(0.35f, sc));
             }
         });
-        openBtn->setPosition({ 294.f, y });
+        openBtn->setPosition({ innerW - 58.f, y });
         menu->addChild(openBtn);
 
         auto delSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
@@ -1375,7 +1365,7 @@ void CustomMenusPopup::rebuildMenuList() {
             this->rebuildMenuList();
             if (m_onChanged) m_onChanged();
         });
-        delBtn->setPosition({ 338.f, y });
+        delBtn->setPosition({ innerW - 16.f, y });
         menu->addChild(delBtn);
     }
 
@@ -1621,8 +1611,8 @@ bool LiveTransformOverlay::initCommon(OnContentChangedCallback onChanged) {
     szTitle->setPosition({ leftCol, 52.f });
     hud->addChild(szTitle, 3);
 
-    m_sizeSlider = Slider::create(this, menu_selector(LiveTransformOverlay::onSizeSlider), 0.54f);
-    m_sizeSlider->setPosition({ leftCol + 102.f, 52.f });
+    m_sizeSlider = Slider::create(this, menu_selector(LiveTransformOverlay::onSizeSlider), 0.62f);
+    m_sizeSlider->setPosition({ leftCol + 104.f, 52.f });
     float curScale = m_isBuiltin ? m_builtinOverride.scaleMultiplier : m_elem.scale;
     m_sizeSlider->setValue(tfScaleToSlider(curScale));
     hud->addChild(m_sizeSlider, 4);
@@ -1630,7 +1620,7 @@ bool LiveTransformOverlay::initCommon(OnContentChangedCallback onChanged) {
     m_sizeLabel = CCLabelBMFont::create("100%", "bigFont.fnt");
     m_sizeLabel->setScale(0.32f);
     m_sizeLabel->setAnchorPoint({ 0.f, 0.5f });
-    m_sizeLabel->setPosition({ leftCol + 168.f, 52.f });
+    m_sizeLabel->setPosition({ leftCol + 174.f, 52.f });
     hud->addChild(m_sizeLabel, 3);
 
     auto rotTitle = CCLabelBMFont::create("Rot:", "goldFont.fnt");
@@ -1639,7 +1629,7 @@ bool LiveTransformOverlay::initCommon(OnContentChangedCallback onChanged) {
     rotTitle->setPosition({ midCol, 52.f });
     hud->addChild(rotTitle, 3);
 
-    m_rotSlider = Slider::create(this, menu_selector(LiveTransformOverlay::onRotateSlider), 0.54f);
+    m_rotSlider = Slider::create(this, menu_selector(LiveTransformOverlay::onRotateSlider), 0.62f);
     m_rotSlider->setPosition({ midCol + 98.f, 52.f });
     float curRot = m_isBuiltin ? m_builtinOverride.rotation : m_elem.rotation;
     m_rotSlider->setValue(tfRotToSlider(curRot));
@@ -1648,7 +1638,7 @@ bool LiveTransformOverlay::initCommon(OnContentChangedCallback onChanged) {
     m_rotLabel = CCLabelBMFont::create("0 deg", "bigFont.fnt");
     m_rotLabel->setScale(0.32f);
     m_rotLabel->setAnchorPoint({ 0.f, 0.5f });
-    m_rotLabel->setPosition({ midCol + 164.f, 52.f });
+    m_rotLabel->setPosition({ midCol + 168.f, 52.f });
     hud->addChild(m_rotLabel, 3);
 
     // Row 2 (bottom half of HUD): X/Y coords + 0 deg + Reset + Done
@@ -1682,7 +1672,47 @@ bool LiveTransformOverlay::initCommon(OnContentChangedCallback onChanged) {
     hudMenu->addChild(doneBtn);
 
     syncLabels();
+    lockSceneMenus();
     return true;
+}
+
+void LiveTransformOverlay::lockSceneMenus() {
+    unlockSceneMenus();
+    auto scene = CCDirector::get()->getRunningScene();
+    if (!scene) return;
+
+    auto walkAndLock = [&](CCNode* node, auto&& self) -> void {
+        if (!node || node == this) return;
+        if (auto menu = typeinfo_cast<CCMenu*>(node)) {
+            if (menu->isEnabled() || menu->isTouchEnabled()) {
+                m_lockedMenus.push_back({ menu, menu->isEnabled(), menu->isTouchEnabled() });
+                menu->setEnabled(false);
+                menu->setTouchEnabled(false);
+            }
+            return;
+        }
+        if (auto children = node->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                self(child, self);
+            }
+        }
+    };
+    walkAndLock(scene, walkAndLock);
+}
+
+void LiveTransformOverlay::unlockSceneMenus() {
+    for (auto const& st : m_lockedMenus) {
+        if (st.menu) {
+            st.menu->setEnabled(st.wasEnabled);
+            st.menu->setTouchEnabled(st.wasTouchEnabled);
+        }
+    }
+    m_lockedMenus.clear();
+}
+
+void LiveTransformOverlay::onExit() {
+    unlockSceneMenus();
+    CCLayer::onExit();
 }
 
 void LiveTransformOverlay::registerWithTouchDispatcher() {

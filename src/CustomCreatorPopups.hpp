@@ -241,6 +241,9 @@ protected:
 
     void applyCurrentTransformLive();
     void syncLabels();
+    void lockSceneMenus();
+    void unlockSceneMenus();
+    void onExit() override;
 
     bool m_isBuiltin = false;
     OnContentChangedCallback m_onChanged;
@@ -265,6 +268,13 @@ protected:
     cocos2d::CCLabelBMFont* m_posLabel = nullptr;
     cocos2d::CCLabelBMFont* m_sizeLabel = nullptr;
     cocos2d::CCLabelBMFont* m_rotLabel = nullptr;
+
+    struct LockedHudMenu {
+        geode::Ref<cocos2d::CCMenu> menu;
+        bool wasEnabled = true;
+        bool wasTouchEnabled = true;
+    };
+    std::vector<LockedHudMenu> m_lockedMenus;
 };
 
 } // namespace quickui

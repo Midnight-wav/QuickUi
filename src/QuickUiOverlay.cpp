@@ -55,8 +55,78 @@ bool QuickUiOverlay::init(
 
     buildToolbar();
     rebuildMarkers();
+    lockUnderlyingMenus();
 
     return true;
+}
+
+void QuickUiOverlay::lockUnderlyingMenus() {
+    unlockUnderlyingMenus();
+    if (!m_targetContainer) return;
+
+    auto walkAndLock = [&](CCNode* node, auto&& self) -> void {
+        if (!node || node == this) return;
+        auto id = node->getID();
+        // Skip QuickUi's own overlay / toolbar / corner toggle menu (keep toggle-button clickable!)
+        if (id == "quickui.quickui/edit-overlay" ||
+            id == "quickui.quickui/corner-menu" ||
+            id == "quickui.quickui/loading-editor-back-menu" ||
+            id == "quickui.quickui/level-picker-bar") {
+            return;
+        }
+
+        if (auto menu = typeinfo_cast<CCMenu*>(node)) {
+            bool containsToggleBtn = (menu->getChildByID("quickui.quickui/toggle-button") != nullptr);
+            if (containsToggleBtn) {
+                // Keep the parent menu (e.g. bottom-menu) alive for QuickUi's paintbrush toggle button,
+                // but disable every other sibling button (Achievements, Settings, Stats, Newgrounds, Geode, etc.)
+                if (auto children = menu->getChildren()) {
+                    for (auto child : CCArrayExt<CCNode*>(children)) {
+                        if (!child || child->getID() == "quickui.quickui/toggle-button") continue;
+                        if (auto item = typeinfo_cast<CCMenuItem*>(child)) {
+                            m_lockedItems.push_back({ item, item->isEnabled() });
+                            item->setEnabled(false);
+                        }
+                    }
+                }
+            } else {
+                m_lockedMenus.push_back({ menu, menu->isEnabled(), menu->isTouchEnabled() });
+                menu->setEnabled(false);
+                menu->setTouchEnabled(false);
+            }
+            return;
+        }
+
+        if (auto children = node->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                self(child, self);
+            }
+        }
+    };
+
+    walkAndLock(m_targetContainer, walkAndLock);
+}
+
+void QuickUiOverlay::unlockUnderlyingMenus() {
+    for (auto const& st : m_lockedMenus) {
+        if (st.menu) {
+            st.menu->setEnabled(st.wasEnabled);
+            st.menu->setTouchEnabled(st.wasTouchEnabled);
+        }
+    }
+    m_lockedMenus.clear();
+
+    for (auto const& st : m_lockedItems) {
+        if (st.item) {
+            st.item->setEnabled(st.wasEnabled);
+        }
+    }
+    m_lockedItems.clear();
+}
+
+void QuickUiOverlay::onExit() {
+    unlockUnderlyingMenus();
+    CCLayer::onExit();
 }
 
 void QuickUiOverlay::buildToolbar() {
@@ -276,6 +346,7 @@ void QuickUiOverlay::rebuildMarkers() {
 
 void QuickUiOverlay::refresh() {
     rebuildMarkers();
+    lockUnderlyingMenus();
 }
 
 void QuickUiOverlay::onEditTarget(size_t index) {

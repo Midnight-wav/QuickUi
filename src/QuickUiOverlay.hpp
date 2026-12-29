@@ -28,6 +28,9 @@ protected:
 
     void buildToolbar();
     void rebuildMarkers();
+    void lockUnderlyingMenus();
+    void unlockUnderlyingMenus();
+    void onExit() override;
 
     void onEditTarget(size_t index);
     void onAddElement(cocos2d::CCObject*);
@@ -46,6 +49,18 @@ protected:
 
     std::vector<EditableTarget> m_targets;
     std::optional<EditableTarget> m_backgroundTarget;
+
+    struct LockedMenuState {
+        geode::Ref<cocos2d::CCMenu> menu;
+        bool wasEnabled = true;
+        bool wasTouchEnabled = true;
+    };
+    struct LockedItemState {
+        geode::Ref<cocos2d::CCMenuItem> item;
+        bool wasEnabled = true;
+    };
+    std::vector<LockedMenuState> m_lockedMenus;
+    std::vector<LockedItemState> m_lockedItems;
 };
 
 } // namespace quickui

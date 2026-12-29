@@ -1,5 +1,6 @@
 #include "CustomContentManager.hpp"
 #include "CustomMenuLayer.hpp"
+#include "ScrollHelpers.hpp"
 #include "UiOverrideManager.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -157,33 +158,31 @@ CCNode* buildLevelListNode(CustomElement const& elem, bool interactive) {
         return root;
     }
 
-    auto scroll = ScrollLayer::create({ listW - 6.f, listH - 6.f });
-    scroll->setAnchorPoint({ 0.f, 0.f });
-    scroll->setPosition({ 15.f, 15.f });
-    root->addChild(scroll, 3);
+    auto scroll = createSmoothScroll({ listW - 6.f, listH - 6.f }, { 15.f, 15.f }, root, 3, true);
+    float innerW = scroll->getContentSize().width;
 
     float rowH = 36.f;
     float totalH = std::max(listH - 6.f, static_cast<float>(elem.levels.size()) * rowH + 4.f);
-    scroll->m_contentLayer->setContentSize({ listW - 6.f, totalH });
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     for (size_t i = 0; i < elem.levels.size(); ++i) {
         auto const& lvl = elem.levels[i];
         float rowY = totalH - (static_cast<float>(i) + 1.f) * rowH;
 
         auto row = CCNode::create();
-        row->setContentSize({ listW - 8.f, rowH - 3.f });
+        row->setContentSize({ innerW - 2.f, rowH - 3.f });
         row->setPosition({ 1.f, rowY + 1.5f });
 
         auto rowBg = CCLayerColor::create(
             (i % 2 == 0) ? ccColor4B{ 161, 88, 44, 210 } : ccColor4B{ 194, 114, 62, 210 },
-            listW - 8.f,
+            innerW - 2.f,
             rowH - 3.f
         );
         row->addChild(rowBg, 0);
 
         auto nameLbl = CCLabelBMFont::create(lvl.name.empty() ? "Unnamed" : lvl.name.c_str(), "bigFont.fnt");
         nameLbl->setAnchorPoint({ 0.f, 0.5f });
-        nameLbl->limitLabelWidth(listW - 76.f, 0.36f, 0.16f);
+        nameLbl->limitLabelWidth(innerW - 70.f, 0.36f, 0.16f);
         nameLbl->setPosition({ 7.f, (rowH - 3.f) * 0.66f });
         row->addChild(nameLbl, 2);
 
@@ -192,12 +191,12 @@ CCNode* buildLevelListNode(CustomElement const& elem, bool interactive) {
             : fmt::format("by {}  (ID: {})", lvl.creator.empty() ? "Unknown" : lvl.creator, lvl.levelID);
         auto subLbl = CCLabelBMFont::create(subStr.c_str(), "goldFont.fnt");
         subLbl->setAnchorPoint({ 0.f, 0.5f });
-        subLbl->limitLabelWidth(listW - 76.f, 0.38f, 0.16f);
+        subLbl->limitLabelWidth(innerW - 70.f, 0.38f, 0.16f);
         subLbl->setPosition({ 7.f, (rowH - 3.f) * 0.26f });
         row->addChild(subLbl, 2);
 
         if (interactive) {
-            auto rowMenu = CCMenu::create();
+            auto rowMenu = ScrollFriendlyMenu::create();
             rowMenu->setPosition({ 0.f, 0.f });
             auto viewSpr = ButtonSprite::create("View", "goldFont.fnt", "GJ_button_01.png", 0.7f);
             viewSpr->setScale(0.50f);
@@ -208,7 +207,7 @@ CCNode* buildLevelListNode(CustomElement const& elem, bool interactive) {
                     CustomContentManager::openSavedLevel(entryCopy);
                 }
             );
-            viewBtn->setPosition({ listW - 36.f, (rowH - 3.f) / 2.f });
+            viewBtn->setPosition({ innerW - 30.f, (rowH - 3.f) / 2.f });
             rowMenu->addChild(viewBtn);
             row->addChild(rowMenu, 3);
         }
