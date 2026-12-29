@@ -2,6 +2,7 @@
 #include "CustomContentManager.hpp"
 #include "UiOverrideManager.hpp"
 
+#include <Geode/binding/FLAlertLayer.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/string.hpp>
 #include <algorithm>
@@ -130,6 +131,7 @@ struct BaseNodeState {
 struct ActiveSimpleAnim {
     std::string targetKey;
     SimpleScriptRule rule;
+    bool isClickSpawned = false;
     float elapsed = 0.f;
     bool forward = true;
     bool finished = false;
@@ -170,6 +172,7 @@ struct ScratchLoopFrame {
 
 struct ScratchThread {
     std::string targetKey;
+    ScratchBlockType sourceHat = ScratchBlockType::WhenGreenFlag;
     std::vector<ScratchBlock> blocks;
     std::unordered_map<size_t, size_t> matchEnd;  // opener -> EndBlock
     std::unordered_map<size_t, size_t> matchElse; // IfThen -> ElseBlock
@@ -211,17 +214,39 @@ public:
     }
 
     void registerWithTouchDispatcher() override {
-        CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, 0, false);
+        // High priority + non-swallowing so we always observe taps on Custom Images / Sprites
+        // before menus or scroll layers swallow them, while NEVER blocking any GD input!
+        CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, -500, false);
+    }
+
+    bool isBlockedByModalPopup() const {
+        if (!m_container) return true;
+        if (m_container->getChildByID("quickui.quickui/edit-overlay")) return true;
+        bool containerIsAlert = (typeinfo_cast<FLAlertLayer*>(m_container) != nullptr)
+            || (m_container->getParent() && typeinfo_cast<FLAlertLayer*>(m_container->getParent()) != nullptr);
+        if (containerIsAlert) return false;
+
+        if (auto scene = CCDirector::get()->getRunningScene()) {
+            if (auto kids = scene->getChildren()) {
+                for (auto ch : CCArrayExt<CCNode*>(kids)) {
+                    if (ch && ch->isVisible() && typeinfo_cast<FLAlertLayer*>(ch)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
         if (m_paused || !touch || !m_container || !this->getParent()) return false;
-        if (m_container->getChildByID("quickui.quickui/edit-overlay")) return false;
+        if (isBlockedByModalPopup()) return false;
 
         CCPoint worldPt = touch->getLocation();
         for (auto const& [key, nodeRef] : m_nodes) {
             CCNode* node = nodeRef;
             if (!node || !node->getParent() || !node->isVisible()) continue;
+
             // Menu items already fire via CCMenuItem::activate() hook
             if (typeinfo_cast<CCMenuItem*>(node)) continue;
             if (auto menu = typeinfo_cast<CCMenu*>(node)) {
@@ -354,6 +379,7 @@ public:
         m_paused = false;
         m_scripts[targetKey] = previewScript;
         m_nodes[targetKey] = node;
+        node->stopAllActions();
         node->setUserObject(SCRIPT_TARGET_KEY_TAG, CCString::create(targetKey));
 
         // In live preview, trigger MenuOpened, GameStartup, AlwaysLoop, AND OnClick rules so user sees immediate feedback!
@@ -401,12 +427,33 @@ public:
         if (it == m_scripts.end()) return;
         auto const& sc = it->second;
 
+        // Cancel only previous click-triggered animations for this target so repeated clicks
+        // work cleanly every single time while MenuOpened / AlwaysLoop animations keep running!
+        m_simpleAnims.erase(
+            std::remove_if(m_simpleAnims.begin(), m_simpleAnims.end(), [&](ActiveSimpleAnim const& a) {
+                return a.targetKey == targetKey && a.isClickSpawned;
+            }),
+            m_simpleAnims.end()
+        );
+        m_threads.erase(
+            std::remove_if(m_threads.begin(), m_threads.end(), [&](ScratchThread const& th) {
+                return th.targetKey == targetKey && th.sourceHat == ScratchBlockType::WhenClicked;
+            }),
+            m_threads.end()
+        );
+
+        // Stop any conflicting Cocos2d actions (like CCMenuItemSpriteExtra's bounce-back CCScaleTo)
+        if (auto nit = m_nodes.find(targetKey); nit != m_nodes.end() && nit->second) {
+            nit->second->stopAllActions();
+        }
+
         for (auto const& rule : sc.simpleRules) {
             if (rule.trigger == ScriptTrigger::OnClick) {
-                startSimpleRule(targetKey, rule);
+                startSimpleRule(targetKey, rule, true);
             }
         }
         spawnScratchHats(targetKey, sc.scratchBlocks, ScratchBlockType::WhenClicked, "");
+        this->scheduleUpdate();
     }
 
     void onBroadcast(std::string const& message) {
@@ -415,7 +462,7 @@ public:
         for (auto const& [key, sc] : m_scripts) {
             for (auto const& rule : sc.simpleRules) {
                 if (rule.trigger == ScriptTrigger::OnReceive && string::toLower(rule.receiveMessage) == msgLow) {
-                    startSimpleRule(key, rule);
+                    startSimpleRule(key, rule, false);
                 }
             }
             spawnScratchHats(key, sc.scratchBlocks, ScratchBlockType::WhenReceive, message);
@@ -471,10 +518,13 @@ public:
                 anim.endRot = anim.startRot + anim.rule.rotateDegrees + static_cast<float>(anim.rule.times360) * 360.f;
                 anim.startScaleX = node->getScaleX();
                 anim.startScaleY = node->getScaleY();
+                float baseSX = m_baseStates.contains(anim.targetKey) ? m_baseStates[anim.targetKey].scaleX : anim.startScaleX;
+                float baseSY = m_baseStates.contains(anim.targetKey) ? m_baseStates[anim.targetKey].scaleY : anim.startScaleY;
                 float sx = anim.rule.scaleX;
                 float sy = anim.rule.lockScaleXY ? anim.rule.scaleX : anim.rule.scaleY;
-                anim.endScaleX = anim.startScaleX * sx;
-                anim.endScaleY = anim.startScaleY * sy;
+                // Target scale is relative to the element's normal base scale so 0.80x -> 1.00x always restores cleanly!
+                anim.endScaleX = baseSX * sx;
+                anim.endScaleY = baseSY * sy;
             }
 
             float rawT = 1.f;
@@ -625,10 +675,11 @@ private:
         node->setVisible(st.visible);
     }
 
-    void startSimpleRule(std::string const& targetKey, SimpleScriptRule const& rule) {
+    void startSimpleRule(std::string const& targetKey, SimpleScriptRule const& rule, bool isClickSpawned = false) {
         ActiveSimpleAnim anim;
         anim.targetKey = targetKey;
         anim.rule = rule;
+        anim.isClickSpawned = isClickSpawned;
         m_simpleAnims.push_back(std::move(anim));
     }
 
@@ -651,6 +702,7 @@ private:
             if (!leading.empty()) {
                 ScratchThread th;
                 th.targetKey = targetKey;
+                th.sourceHat = hatType;
                 th.blocks = std::move(leading);
                 compileStructure(th);
                 m_threads.push_back(std::move(th));
@@ -674,6 +726,7 @@ private:
 
             ScratchThread th;
             th.targetKey = targetKey;
+            th.sourceHat = hatType;
             th.blocks = std::move(slice);
             compileStructure(th);
             m_threads.push_back(std::move(th));
@@ -1005,8 +1058,9 @@ private:
                 case ScratchBlockType::SetSize: {
                     auto baseSX = m_baseStates.contains(th.targetKey) ? m_baseStates[th.targetKey].scaleX : 1.f;
                     auto baseSY = m_baseStates.contains(th.targetKey) ? m_baseStates[th.targetKey].scaleY : 1.f;
-                    float sx = baseSX * (std::max(5.f, b.numA) / 100.f);
-                    float sy = baseSY * (std::max(5.f, (b.numB > 0.5f ? b.numB : b.numA)) / 100.f);
+                    float pct = std::max(5.f, b.numA) / 100.f;
+                    float sx = baseSX * pct;
+                    float sy = baseSY * pct;
                     if (dur > 0.001f) {
                         th.tween.kind = ActiveTween::Kind::Scale;
                         th.tween.elapsed = 0.f;
@@ -1554,7 +1608,7 @@ void ScriptManager::attachRunnerToLayer(CCNode* container, std::string const& la
     if (!existing) {
         existing = QuickUiLayerScriptRunner::create(container, layerName);
         if (!existing) return;
-        container->addChild(existing, -999);
+        container->addChild(existing, 900);
     }
 
     bool isStartup = (layerName == "MenuLayer" && !s_gameStartupFired);
@@ -1587,7 +1641,7 @@ void ScriptManager::resumeLayer(CCNode* container, std::string const& layerName)
     if (!existing) {
         existing = QuickUiLayerScriptRunner::create(container, layerName);
         if (!existing) return;
-        container->addChild(existing, -999);
+        container->addChild(existing, 900);
     }
 
     // When leaving Edit Mode on the Home Screen, fire Start Up Game rules right away
@@ -1608,7 +1662,7 @@ void ScriptManager::runLivePreviewForTarget(
     if (!runner) {
         runner = QuickUiLayerScriptRunner::create(container, layerName);
         if (!runner) return;
-        container->addChild(runner, -999);
+        container->addChild(runner, 900);
     }
     runner->runLivePreview(targetKey, previewScript);
 }

@@ -61,7 +61,13 @@ protected:
 
     void rebuildCategoryTabs();
     void rebuildPalette();
+    void rebuildScriptTabs();
     void rebuildWorkspace();
+    void syncDraftFromScripts();
+
+    void onAddNewScriptTab();
+    void onDeleteCurrentScriptTab();
+    void onRunTestLive();
 
     void addBlockFromPalette(ScratchBlock block);
     void editBlockAt(size_t index);
@@ -73,7 +79,11 @@ protected:
     geode::Function<void(ElementScript const&)> m_onContinue;
     int m_activeCategory = 0; // 0=Events, 1=Control, 2=Motion, 3=Looks, 4=Vars
 
+    std::vector<std::vector<ScratchBlock>> m_scripts;
+    int m_activeScriptIdx = 0;
+
     cocos2d::CCMenu* m_catMenu = nullptr;
+    cocos2d::CCMenu* m_scriptTabMenu = nullptr;
     cocos2d::CCNode* m_paletteHost = nullptr;
     cocos2d::CCNode* m_workspaceHost = nullptr;
 };

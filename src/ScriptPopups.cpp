@@ -500,6 +500,9 @@ protected:
             case ScratchBlockType::ChangeSizeBy: {
                 addEditorWheelRow(m_bodyHost, menu, xLeft, y, rowW, "Size %:", m_block.type == ScratchBlockType::SetSize ? 10.f : -150.f, 300.f, 5.f, m_block.numA, "%", true, [this](float v) {
                     m_block.numA = v;
+                    if (m_block.type == ScratchBlockType::SetSize) {
+                        m_block.numB = v;
+                    }
                 });
                 y -= 28.f;
                 addTimeRows();
@@ -779,12 +782,17 @@ void CodePropertiesPopup::rebuildRuleList() {
         scroll->moveToTop();
     }
 
-    // Scratch block counter pill at bottom of left panel
+    // Scratch script/block counter pill at bottom of left panel
+    int scratchScriptCount = 0;
+    for (auto const& b : m_draft.scratchBlocks) {
+        if (isScratchHatBlock(b.type)) ++scratchScriptCount;
+    }
+    if (scratchScriptCount == 0 && !m_draft.scratchBlocks.empty()) scratchScriptCount = 1;
     std::string scBadge = m_draft.scratchBlocks.empty()
-        ? "Scratch: 0 blocks"
-        : fmt::format("Scratch: {} blocks", m_draft.scratchBlocks.size());
+        ? "Scratch: 0 scripts"
+        : fmt::format("Scratch: {} script{} ({})", scratchScriptCount, scratchScriptCount == 1 ? "" : "s", m_draft.scratchBlocks.size());
     auto scLbl = CCLabelBMFont::create(scBadge.c_str(), "chatFont.fnt");
-    scLbl->setScale(0.54f);
+    scLbl->limitLabelWidth(134.f, 0.52f, 0.22f);
     scLbl->setColor(m_draft.scratchBlocks.empty() ? ccColor3B{ 170, 185, 210 } : ccColor3B{ 255, 220, 95 });
     scLbl->setPosition({ 88.f, 60.f });
     m_leftHost->addChild(scLbl, 2);
@@ -1086,6 +1094,51 @@ void CodePropertiesPopup::onSaveAndApply() {
 // ScratchStudioPopup (Advanced Mode: Scratch-Like Visual Block Environment!)
 // ============================================================================
 
+namespace {
+
+std::vector<std::vector<ScratchBlock>> splitScratchIntoStacks(std::vector<ScratchBlock> const& all) {
+    std::vector<std::vector<ScratchBlock>> stacks;
+    for (auto const& b : all) {
+        if (isScratchHatBlock(b.type)) {
+            stacks.push_back({ b });
+        } else {
+            if (stacks.empty()) {
+                stacks.push_back({});
+            }
+            stacks.back().push_back(b);
+        }
+    }
+    if (stacks.empty()) {
+        stacks.push_back({});
+    }
+    return stacks;
+}
+
+std::vector<ScratchBlock> flattenScratchStacks(std::vector<std::vector<ScratchBlock>> const& stacks) {
+    std::vector<ScratchBlock> out;
+    for (auto const& st : stacks) {
+        for (auto const& b : st) {
+            out.push_back(b);
+        }
+    }
+    return out;
+}
+
+std::string shortScriptTabLabel(int idx, std::vector<ScratchBlock> const& blocks) {
+    if (!blocks.empty()) {
+        switch (blocks[0].type) {
+            case ScratchBlockType::WhenGreenFlag:   return fmt::format("#{} Open", idx + 1);
+            case ScratchBlockType::WhenGameStartup: return fmt::format("#{} Start", idx + 1);
+            case ScratchBlockType::WhenClicked:     return fmt::format("#{} Click", idx + 1);
+            case ScratchBlockType::WhenReceive:     return fmt::format("#{} Msg", idx + 1);
+            default: break;
+        }
+    }
+    return fmt::format("#{}", idx + 1);
+}
+
+} // namespace
+
 ScratchStudioPopup* ScratchStudioPopup::create(
     EditableTarget target,
     ElementScript draftScript,
@@ -1110,6 +1163,9 @@ bool ScratchStudioPopup::init(
     m_draft = std::move(draftScript);
     m_onContinue = std::move(onContinue);
 
+    m_scripts = splitScratchIntoStacks(m_draft.scratchBlocks);
+    m_activeScriptIdx = 0;
+
     this->setID("quickui-scratch-studio-popup"_spr);
     this->setTitle("Scratch Code Studio", "goldFont.fnt", 0.78f, 20.f);
 
@@ -1117,6 +1173,11 @@ bool ScratchStudioPopup::init(
     m_catMenu = CCMenu::create();
     m_catMenu->setPosition({ 0.f, 0.f });
     m_mainLayer->addChild(m_catMenu, 6);
+
+    // Multi-script tab bar (+ button!) across top-right above Script Workspace
+    m_scriptTabMenu = CCMenu::create();
+    m_scriptTabMenu->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_scriptTabMenu, 6);
 
     // Left panel: Block Palette
     auto palBg = makeDarkBox({ 192.f, 198.f }, 118);
@@ -1128,14 +1189,9 @@ bool ScratchStudioPopup::init(
     m_mainLayer->addChild(m_paletteHost, 3);
 
     // Right panel: Visual Script Workspace
-    auto wsBg = makeDarkBox({ 284.f, 224.f }, 120);
-    wsBg->setPosition({ 354.f, 159.f });
+    auto wsBg = makeDarkBox({ 284.f, 198.f }, 120);
+    wsBg->setPosition({ 354.f, 146.f });
     m_mainLayer->addChild(wsBg, 1);
-
-    auto wsHeader = CCLabelBMFont::create("Script Workspace (Tap block to edit)", "goldFont.fnt");
-    wsHeader->setScale(0.42f);
-    wsHeader->setPosition({ 354.f, 261.f });
-    m_mainLayer->addChild(wsHeader, 2);
 
     m_workspaceHost = CCNode::create();
     m_workspaceHost->setPosition({ 0.f, 0.f });
@@ -1149,8 +1205,12 @@ bool ScratchStudioPopup::init(
     auto clrSpr = ButtonSprite::create("Clear", "goldFont.fnt", "GJ_button_06.png", 0.68f);
     clrSpr->setScale(0.56f);
     auto clrBtn = CCMenuItemExt::createSpriteExtra(clrSpr, [this](CCMenuItemSpriteExtra*) {
-        m_draft.scratchBlocks.clear();
-        this->rebuildWorkspace();
+        if (m_activeScriptIdx >= 0 && m_activeScriptIdx < static_cast<int>(m_scripts.size())) {
+            m_scripts[static_cast<size_t>(m_activeScriptIdx)].clear();
+            this->syncDraftFromScripts();
+            this->rebuildScriptTabs();
+            this->rebuildWorkspace();
+        }
     });
     clrBtn->setPosition({ 64.f, 24.f });
     botMenu->addChild(clrBtn);
@@ -1158,19 +1218,7 @@ bool ScratchStudioPopup::init(
     auto runSpr = ButtonSprite::create("Run / Test", "goldFont.fnt", "GJ_button_02.png", 0.68f);
     runSpr->setScale(0.58f);
     auto runBtn = CCMenuItemExt::createSpriteExtra(runSpr, [this](CCMenuItemSpriteExtra*) {
-        if (m_draft.scratchBlocks.empty()) {
-            Notification::create("Add Scratch blocks first (start with 'when green flag clicked')!", NotificationIcon::Warning)->show();
-            return;
-        }
-        if (m_target.container) {
-            ScriptManager::get().runLivePreviewForTarget(
-                m_target.container,
-                m_draft.layerName,
-                m_draft.targetKey,
-                m_draft
-            );
-            Notification::create("Running Scratch script live!", NotificationIcon::Success)->show();
-        }
+        this->onRunTestLive();
     });
     runBtn->setPosition({ 188.f, 24.f });
     botMenu->addChild(runBtn);
@@ -1178,6 +1226,7 @@ bool ScratchStudioPopup::init(
     auto contSpr = ButtonSprite::create("Continue", "goldFont.fnt", "GJ_button_01.png", 0.68f);
     contSpr->setScale(0.62f);
     auto contBtn = CCMenuItemExt::createSpriteExtra(contSpr, [this](CCMenuItemSpriteExtra*) {
+        this->syncDraftFromScripts();
         auto cb = std::move(m_onContinue);
         auto copy = m_draft;
         this->onClose(nullptr);
@@ -1196,8 +1245,181 @@ bool ScratchStudioPopup::init(
 
     rebuildCategoryTabs();
     rebuildPalette();
+    rebuildScriptTabs();
     rebuildWorkspace();
     return true;
+}
+
+void ScratchStudioPopup::syncDraftFromScripts() {
+    m_draft.scratchBlocks = flattenScratchStacks(m_scripts);
+}
+
+void ScratchStudioPopup::rebuildScriptTabs() {
+    if (!m_scriptTabMenu) return;
+    m_scriptTabMenu->removeAllChildren();
+
+    if (m_scripts.empty()) {
+        m_scripts.push_back({});
+    }
+    m_activeScriptIdx = std::clamp(m_activeScriptIdx, 0, static_cast<int>(m_scripts.size()) - 1);
+
+    float x = 216.f;
+    float y = 260.f;
+    float maxTabsX = (m_scripts.size() > 1) ? 442.f : 464.f;
+
+    int totalScripts = static_cast<int>(m_scripts.size());
+    float availW = maxTabsX - x;
+    float tabW = std::clamp((availW / std::max(1, totalScripts)) - 4.f, 36.f, 64.f);
+
+    for (int i = 0; i < totalScripts; ++i) {
+        if (x + tabW > maxTabsX + 2.f) break;
+        bool active = (i == m_activeScriptIdx);
+
+        auto pill = CCNode::create();
+        pill->setContentSize({ tabW, 20.f });
+        auto bg = NineSlice::create("GJ_square02.png");
+        bg->setContentSize({ tabW, 20.f });
+        bg->setPosition({ tabW / 2.f, 10.f });
+        bg->setColor(active ? ccColor3B{ 42, 168, 88 } : ccColor3B{ 48, 62, 102 });
+        bg->setOpacity(active ? 255 : 175);
+        pill->addChild(bg, 0);
+
+        auto lbl = CCLabelBMFont::create(
+            shortScriptTabLabel(i, m_scripts[static_cast<size_t>(i)]).c_str(),
+            "bigFont.fnt"
+        );
+        lbl->limitLabelWidth(tabW - 6.f, 0.25f, 0.12f);
+        lbl->setColor(active ? ccColor3B{ 255, 245, 140 } : ccColor3B{ 225, 232, 245 });
+        lbl->setPosition({ tabW / 2.f, 10.f });
+        pill->addChild(lbl, 2);
+
+        auto btn = CCMenuItemExt::createSpriteExtra(pill, [this, i](CCMenuItemSpriteExtra*) {
+            m_activeScriptIdx = i;
+            this->rebuildScriptTabs();
+            this->rebuildWorkspace();
+        });
+        btn->setPosition({ x + tabW / 2.f, y });
+        m_scriptTabMenu->addChild(btn);
+        x += tabW + 4.f;
+    }
+
+    // Bright green "+" button to add another concurrent Scratch script!
+    auto addSpr = ButtonSprite::create("+", "goldFont.fnt", "GJ_button_01.png", 0.72f);
+    addSpr->setScale(0.46f);
+    auto addBtn = CCMenuItemExt::createSpriteExtra(addSpr, [this](CCMenuItemSpriteExtra*) {
+        this->onAddNewScriptTab();
+    });
+    addBtn->setPosition({ (m_scripts.size() > 1) ? 458.f : 480.f, y });
+    m_scriptTabMenu->addChild(addBtn);
+
+    if (m_scripts.size() > 1) {
+        auto delSpr = ButtonSprite::create("-", "goldFont.fnt", "GJ_button_06.png", 0.72f);
+        delSpr->setScale(0.46f);
+        auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this](CCMenuItemSpriteExtra*) {
+            this->onDeleteCurrentScriptTab();
+        });
+        delBtn->setPosition({ 484.f, y });
+        m_scriptTabMenu->addChild(delBtn);
+    }
+}
+
+void ScratchStudioPopup::onAddNewScriptTab() {
+    if (m_scripts.size() >= 8) {
+        Notification::create("Maximum 8 scripts per element!", NotificationIcon::Warning)->show();
+        return;
+    }
+    std::vector<std::string> opts = {
+        "When Menu Opened (Green Flag)",
+        "When Start Up Game",
+        "When This Sprite Clicked",
+        "When I Receive (message1)"
+    };
+    DropdownPickerPopup::create("New Script Event:", std::move(opts), 2, [this](int sel) {
+        ScratchBlock hat;
+        if (sel == 0) hat.type = ScratchBlockType::WhenGreenFlag;
+        else if (sel == 1) hat.type = ScratchBlockType::WhenGameStartup;
+        else if (sel == 2) hat.type = ScratchBlockType::WhenClicked;
+        else {
+            hat.type = ScratchBlockType::WhenReceive;
+            hat.textParam = "message1";
+        }
+        m_scripts.push_back({ hat });
+        m_activeScriptIdx = static_cast<int>(m_scripts.size()) - 1;
+        this->syncDraftFromScripts();
+        this->rebuildScriptTabs();
+        this->rebuildWorkspace();
+    })->show();
+}
+
+void ScratchStudioPopup::onDeleteCurrentScriptTab() {
+    if (m_scripts.size() <= 1) return;
+    if (m_activeScriptIdx >= 0 && m_activeScriptIdx < static_cast<int>(m_scripts.size())) {
+        m_scripts.erase(m_scripts.begin() + m_activeScriptIdx);
+        m_activeScriptIdx = std::clamp(m_activeScriptIdx, 0, static_cast<int>(m_scripts.size()) - 1);
+        syncDraftFromScripts();
+        rebuildScriptTabs();
+        rebuildWorkspace();
+    }
+}
+
+void ScratchStudioPopup::onRunTestLive() {
+    syncDraftFromScripts();
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())
+        || m_scripts[static_cast<size_t>(m_activeScriptIdx)].empty()) {
+        Notification::create("Add Scratch blocks to this script first!", NotificationIcon::Warning)->show();
+        return;
+    }
+    if (!m_target.container) return;
+
+    // Preview the currently active Scratch script tab (so clicking Run/Test on a WhenClicked tab plays it immediately!)
+    ElementScript previewDraft = m_draft;
+    previewDraft.simpleRules.clear();
+    previewDraft.scratchBlocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+
+    ScriptManager::get().runLivePreviewForTarget(
+        m_target.container,
+        previewDraft.layerName,
+        previewDraft.targetKey,
+        previewDraft
+    );
+
+    float totalDur = 0.f;
+    for (auto const& b : previewDraft.scratchBlocks) {
+        totalDur += static_cast<float>(b.durationSec) + static_cast<float>(b.durationMs) / 1000.f;
+    }
+    float peekSec = std::clamp(totalDur + 0.70f, 1.5f, 3.0f);
+
+    // Temporarily hide both ScratchStudioPopup and the CodePropertiesPopup underneath so you can watch live!
+    std::vector<Ref<CCNode>> hiddenPopups;
+    if (auto scene = CCDirector::get()->getRunningScene()) {
+        if (auto kids = scene->getChildren()) {
+            for (auto ch : CCArrayExt<CCNode*>(kids)) {
+                if (!ch || !ch->isVisible()) continue;
+                auto cid = ch->getID();
+                if (ch == this || cid == "quickui.quickui/quickui-code-properties-popup") {
+                    ch->setVisible(false);
+                    hiddenPopups.push_back(ch);
+                }
+            }
+        }
+    }
+
+    this->stopActionByTag(918274);
+    auto peekSeq = CCSequence::create(
+        CCDelayTime::create(peekSec),
+        CallFuncExt::create([hiddenPopups]() {
+            for (auto const& p : hiddenPopups) {
+                if (p && p->getParent()) {
+                    p->setVisible(true);
+                }
+            }
+        }),
+        nullptr
+    );
+    peekSeq->setTag(918274);
+    this->runAction(peekSeq);
+
+    Notification::create("Running Scratch script live!", NotificationIcon::Success, 1.2f)->show();
 }
 
 void ScratchStudioPopup::rebuildCategoryTabs() {
@@ -1326,24 +1548,29 @@ void ScratchStudioPopup::rebuildPalette() {
 void ScratchStudioPopup::rebuildWorkspace() {
     m_workspaceHost->removeAllChildren();
 
-    auto scroll = createSmoothScroll({ 274.f, 198.f }, { 217.f, 52.f }, m_workspaceHost, 3, true);
+    auto scroll = createSmoothScroll({ 274.f, 188.f }, { 217.f, 52.f }, m_workspaceHost, 3, true);
     float innerW = scroll->getContentSize().width;
 
-    if (m_draft.scratchBlocks.empty()) {
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())) {
+        return;
+    }
+    auto const& blocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+
+    if (blocks.empty()) {
         auto hint = CCLabelBMFont::create(
-            "Tap blocks on the left to build a Scratch script!\n\nExample:\n1. when green flag clicked\n2. set easing to [Ease In Out]\n3. forever\n4.   move x:(0) y:(15) in 0.50s\n5.   move x:(0) y:(-15) in 0.50s\n6. end",
+            "Tap blocks on the left to build this script!\nTap '+' above to add MORE scripts\n(e.g. #1 Open move-in + #2 Click bounce!)",
             "chatFont.fnt"
         );
         hint->setAlignment(kCCTextAlignmentCenter);
         hint->setScale(0.56f);
         hint->setColor({ 205, 225, 245 });
-        hint->setPosition({ innerW / 2.f, 98.f });
+        hint->setPosition({ innerW / 2.f, 94.f });
         scroll->m_contentLayer->addChild(hint);
         return;
     }
 
     float rowH = 29.f;
-    float totalH = std::max(198.f, static_cast<float>(m_draft.scratchBlocks.size()) * rowH + 6.f);
+    float totalH = std::max(188.f, static_cast<float>(blocks.size()) * rowH + 6.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto menu = ScrollFriendlyMenu::create();
@@ -1352,8 +1579,8 @@ void ScratchStudioPopup::rebuildWorkspace() {
     scroll->m_contentLayer->addChild(menu);
 
     int indent = 0;
-    for (size_t i = 0; i < m_draft.scratchBlocks.size(); ++i) {
-        auto const& blk = m_draft.scratchBlocks[i];
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        auto const& blk = blocks[i];
         float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
 
         if (blk.type == ScratchBlockType::EndBlock || blk.type == ScratchBlockType::ElseBlock) {
@@ -1419,46 +1646,78 @@ void ScratchStudioPopup::rebuildWorkspace() {
 }
 
 void ScratchStudioPopup::addBlockFromPalette(ScratchBlock block) {
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())) return;
+    auto& blocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+
+    // If user taps an Event hat while this tab ALREADY has an Event hat, open a brand-new script tab for it!
+    if (isScratchHatBlock(block.type) && !blocks.empty() && isScratchHatBlock(blocks[0].type)) {
+        if (m_scripts.size() < 8) {
+            m_scripts.push_back({ block });
+            m_activeScriptIdx = static_cast<int>(m_scripts.size()) - 1;
+            syncDraftFromScripts();
+            rebuildScriptTabs();
+            rebuildWorkspace();
+            return;
+        }
+    }
+
     // Auto-add a "when green flag clicked" hat first if the user starts directly with an action block!
-    if (m_draft.scratchBlocks.empty() && !isScratchHatBlock(block.type)) {
+    if (blocks.empty() && !isScratchHatBlock(block.type)) {
         ScratchBlock hat;
         hat.type = ScratchBlockType::WhenGreenFlag;
-        m_draft.scratchBlocks.push_back(std::move(hat));
+        blocks.push_back(std::move(hat));
     }
 
     bool opener = isScratchBlockOpener(block.type);
-    m_draft.scratchBlocks.push_back(std::move(block));
+    blocks.push_back(std::move(block));
     if (opener) {
         ScratchBlock endBlk;
         endBlk.type = ScratchBlockType::EndBlock;
-        m_draft.scratchBlocks.push_back(std::move(endBlk));
+        blocks.push_back(std::move(endBlk));
     }
+    syncDraftFromScripts();
+    rebuildScriptTabs();
     rebuildWorkspace();
 }
 
 void ScratchStudioPopup::editBlockAt(size_t index) {
-    if (index >= m_draft.scratchBlocks.size()) return;
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())) return;
+    auto& blocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+    if (index >= blocks.size()) return;
     EditScratchBlockPopup::create(
-        m_draft.scratchBlocks[index],
+        blocks[index],
         [this, index](ScratchBlock const& updated) {
-            if (index < m_draft.scratchBlocks.size()) {
-                m_draft.scratchBlocks[index] = updated;
-                this->rebuildWorkspace();
+            if (m_activeScriptIdx >= 0 && m_activeScriptIdx < static_cast<int>(m_scripts.size())) {
+                auto& bks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+                if (index < bks.size()) {
+                    bks[index] = updated;
+                    this->syncDraftFromScripts();
+                    this->rebuildScriptTabs();
+                    this->rebuildWorkspace();
+                }
             }
         }
     )->show();
 }
 
 void ScratchStudioPopup::moveBlock(size_t index, int delta) {
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())) return;
+    auto& blocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
     int target = static_cast<int>(index) + delta;
-    if (target < 0 || target >= static_cast<int>(m_draft.scratchBlocks.size())) return;
-    std::swap(m_draft.scratchBlocks[index], m_draft.scratchBlocks[static_cast<size_t>(target)]);
+    if (target < 0 || target >= static_cast<int>(blocks.size())) return;
+    std::swap(blocks[index], blocks[static_cast<size_t>(target)]);
+    syncDraftFromScripts();
+    rebuildScriptTabs();
     rebuildWorkspace();
 }
 
 void ScratchStudioPopup::deleteBlock(size_t index) {
-    if (index >= m_draft.scratchBlocks.size()) return;
-    m_draft.scratchBlocks.erase(m_draft.scratchBlocks.begin() + static_cast<ptrdiff_t>(index));
+    if (m_activeScriptIdx < 0 || m_activeScriptIdx >= static_cast<int>(m_scripts.size())) return;
+    auto& blocks = m_scripts[static_cast<size_t>(m_activeScriptIdx)];
+    if (index >= blocks.size()) return;
+    blocks.erase(blocks.begin() + static_cast<ptrdiff_t>(index));
+    syncDraftFromScripts();
+    rebuildScriptTabs();
     rebuildWorkspace();
 }
 
