@@ -591,7 +591,7 @@ bool CodePropertiesPopup::init(EditableTarget target, OnScriptChangedCallback on
     // Determine layer name reliably from EditableTarget
     std::string layerName = m_target.hostLayerName;
     if (layerName.empty()) {
-        auto pos = m_target.key.find("::");
+        auto pos = m_target.key.rfind("::");
         if (pos != std::string::npos) {
             layerName = m_target.key.substr(0, pos);
         }

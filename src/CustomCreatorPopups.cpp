@@ -1515,6 +1515,11 @@ bool CustomElementActionsPopup::init(
         target.key = fmt::format("custom::{}::{}", m_hostLayerName, m_elementId);
         target.displayName = typeLabel;
         target.container = m_hostContainer;
+        if (m_hostContainer) {
+            if (auto root = m_hostContainer->getChildByID("quickui.quickui/custom-content-root")) {
+                target.node = root->getChildByID(CustomContentManager::elementNodeId(m_elementId));
+            }
+        }
         target.hostLayerName = m_hostLayerName;
         target.isCustomElement = true;
         target.customElementId = m_elementId;

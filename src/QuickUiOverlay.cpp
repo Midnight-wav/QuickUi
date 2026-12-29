@@ -248,7 +248,7 @@ void QuickUiOverlay::rebuildMarkers() {
                 if (!child) continue;
                 if (auto elemIdOpt = CustomContentManager::elementIdFromNode(child)) {
                     EditableTarget ct;
-                    ct.key = m_layerName + "::custom::" + *elemIdOpt;
+                    ct.key = fmt::format("custom::{}::{}", m_layerName, *elemIdOpt);
                     ct.displayName = "Custom Element";
                     ct.node = child;
                     ct.container = m_targetContainer;

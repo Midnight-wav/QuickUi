@@ -15,7 +15,7 @@
 
 namespace quickui {
 
-inline constexpr char const* WORKSHOP_API_BASE = "https://quickui-workshop-628053155566.us-west2.run.app";
+inline constexpr char const* WORKSHOP_API_BASE = "https://quickui-workshop.cloud.run";
 
 struct PlayerIdentity {
     int accountId = 0;

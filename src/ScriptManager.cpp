@@ -183,7 +183,7 @@ struct ScratchThread {
     bool finished = false;
 };
 
-class QuickUiLayerScriptRunner : public CCNode {
+class QuickUiLayerScriptRunner : public CCLayer {
 public:
     static QuickUiLayerScriptRunner* create(CCNode* container, std::string layerName) {
         auto ret = new QuickUiLayerScriptRunner();
@@ -196,12 +196,73 @@ public:
     }
 
     bool init(CCNode* container, std::string layerName) {
-        if (!CCNode::init()) return false;
+        if (!CCLayer::init()) return false;
         this->setID(LAYER_RUNNER_ID);
         m_container = container;
         m_layerName = std::move(layerName);
+        this->setTouchEnabled(true);
         this->scheduleUpdate();
         return true;
+    }
+
+    void registerWithTouchDispatcher() override {
+        CCDirector::get()->getTouchDispatcher()->addTargetedDelegate(this, 0, false);
+    }
+
+    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+        if (m_paused || !touch || !m_container || !this->getParent()) return false;
+        if (m_container->getChildByID("quickui.quickui/edit-overlay")) return false;
+
+        CCPoint worldPt = touch->getLocation();
+        for (auto const& [key, nodeRef] : m_nodes) {
+            CCNode* node = nodeRef;
+            if (!node || !node->getParent() || !node->isVisible()) continue;
+            // Menu items already fire via CCMenuItem::activate() hook
+            if (typeinfo_cast<CCMenuItem*>(node)) continue;
+            if (auto menu = typeinfo_cast<CCMenu*>(node)) {
+                if (menu->getChildrenCount() > 0 && typeinfo_cast<CCMenuItem*>(menu->getChildren()->objectAtIndex(0))) {
+                    continue;
+                }
+            }
+
+            auto scIt = m_scripts.find(key);
+            if (scIt == m_scripts.end()) continue;
+            bool hasClickTrigger = false;
+            for (auto const& r : scIt->second.simpleRules) {
+                if (r.trigger == ScriptTrigger::OnClick) {
+                    hasClickTrigger = true;
+                    break;
+                }
+            }
+            if (!hasClickTrigger) {
+                for (auto const& b : scIt->second.scratchBlocks) {
+                    if (b.type == ScratchBlockType::WhenClicked) {
+                        hasClickTrigger = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasClickTrigger) continue;
+
+            if (UiOverrideManager::getWorldBoundingBox(node).containsPoint(worldPt)) {
+                onTargetClicked(key);
+            }
+        }
+        // Never swallow touches so GD buttons & scroll layers work normally!
+        return false;
+    }
+
+    static CCNode* resolveAnimatableNode(EditableTarget const& t) {
+        if (!t.node) return nullptr;
+        // If a background was replaced with a custom image, animate the custom background sprite!
+        if (t.isBackground) {
+            if (auto parent = t.node->getParent()) {
+                if (auto customBg = parent->getChildByID("quickui.quickui/custom-bg")) {
+                    return customBg;
+                }
+            }
+        }
+        return t.node;
     }
 
     void bindTargets(bool isStartupBoot) {
@@ -214,23 +275,21 @@ public:
         auto targets = UiOverrideManager::discoverEditableTargets(m_container, m_layerName);
         std::unordered_map<std::string, CCNode*> nodeMap;
         for (auto const& t : targets) {
-            if (t.node && !t.key.empty()) {
-                nodeMap[t.key] = t.node;
+            if (auto animNode = resolveAnimatableNode(t); animNode && !t.key.empty()) {
+                nodeMap[t.key] = animNode;
             }
         }
 
-        // Also map custom elements rendered on this container!
+        // Map ALL custom elements (Custom Images, Custom Text, Custom Buttons, Custom Level Lists)
         auto scanCustom = [&](CCNode* parent, int depth, auto&& self) -> void {
-            if (!parent || depth > 4) return;
+            if (!parent || depth > 5) return;
             auto kids = parent->getChildren();
             if (!kids) return;
             for (auto ch : CCArrayExt<CCNode*>(kids)) {
                 if (!ch) continue;
-                std::string cid = ch->getID();
-                if (cid.starts_with("quickui.quickui/custom-el/")) {
-                    std::string elId = cid.substr(std::string("quickui.quickui/custom-el/").size());
-                    std::string key = fmt::format("custom::{}::{}", m_layerName, elId);
-                    nodeMap[key] = ch;
+                if (auto elIdOpt = CustomContentManager::elementIdFromNode(ch)) {
+                    nodeMap[fmt::format("custom::{}::{}", m_layerName, *elIdOpt)] = ch;
+                    nodeMap[fmt::format("{}::custom::{}", m_layerName, *elIdOpt)] = ch;
                 }
                 self(ch, depth + 1, self);
             }
@@ -298,8 +357,13 @@ public:
                 startSimpleRule(targetKey, rule);
             }
         }
+        size_t beforeThreads = m_threads.size();
         spawnScratchHats(targetKey, previewScript.scratchBlocks, ScratchBlockType::WhenGreenFlag, "");
         spawnScratchHats(targetKey, previewScript.scratchBlocks, ScratchBlockType::WhenGameStartup, "");
+        if (m_threads.size() == beforeThreads) {
+            // If user only wrote a WhenClicked Scratch script, preview it too!
+            spawnScratchHats(targetKey, previewScript.scratchBlocks, ScratchBlockType::WhenClicked, "");
+        }
     }
 
     void pauseAndReset() {
@@ -442,26 +506,39 @@ public:
 
 private:
     CCNode* findOrBindNode(std::string const& targetKey) {
-        if (auto it = m_nodes.find(targetKey); it != m_nodes.end() && it->second) {
-            return it->second;
+        if (auto it = m_nodes.find(targetKey); it != m_nodes.end()) {
+            if (it->second && it->second->getParent()) {
+                return it->second;
+            }
+            // Node was detached/rebuilt (e.g. after editing a Custom Image) — re-discover live node!
+            m_nodes.erase(it);
+            m_baseStates.erase(targetKey);
         }
         if (!m_container) return nullptr;
         auto targets = UiOverrideManager::discoverEditableTargets(m_container, m_layerName);
         for (auto const& t : targets) {
-            if (t.key == targetKey && t.node) {
-                m_nodes[targetKey] = t.node;
-                snapshotBase(targetKey, t.node);
-                return t.node;
+            if (t.key == targetKey) {
+                if (auto animNode = resolveAnimatableNode(t)) {
+                    m_nodes[targetKey] = animNode;
+                    snapshotBase(targetKey, animNode);
+                    return animNode;
+                }
             }
         }
-        // Check custom elements
-        std::string customPrefix = fmt::format("custom::{}::", m_layerName);
-        if (targetKey.starts_with(customPrefix)) {
-            std::string elId = targetKey.substr(customPrefix.size());
-            std::string nodeId = "quickui.quickui/custom-el/" + elId;
+        // Check custom elements (supports both "custom::<layer>::<id>" and "<layer>::custom::<id>")
+        std::string elId;
+        std::string customPrefixA = fmt::format("custom::{}::", m_layerName);
+        std::string customPrefixB = fmt::format("{}::custom::", m_layerName);
+        if (targetKey.starts_with(customPrefixA)) {
+            elId = targetKey.substr(customPrefixA.size());
+        } else if (targetKey.starts_with(customPrefixB)) {
+            elId = targetKey.substr(customPrefixB.size());
+        }
+        if (!elId.empty()) {
+            std::string nodeId = CustomContentManager::elementNodeId(elId);
             CCNode* found = nullptr;
             auto walk = [&](CCNode* parent, int depth, auto&& self) -> void {
-                if (!parent || found || depth > 4) return;
+                if (!parent || found || depth > 5) return;
                 if (auto kids = parent->getChildren()) {
                     for (auto ch : CCArrayExt<CCNode*>(kids)) {
                         if (!ch) continue;
@@ -524,6 +601,22 @@ private:
     ) {
         if (allBlocks.empty()) return;
         std::string msgLow = string::toLower(message);
+
+        // If user added Scratch blocks without a leading hat block, run them automatically on WhenGreenFlag!
+        if (hatType == ScratchBlockType::WhenGreenFlag && !isScratchHatBlock(allBlocks[0].type)) {
+            std::vector<ScratchBlock> leading;
+            for (size_t j = 0; j < allBlocks.size(); ++j) {
+                if (isScratchHatBlock(allBlocks[j].type)) break;
+                leading.push_back(allBlocks[j]);
+            }
+            if (!leading.empty()) {
+                ScratchThread th;
+                th.targetKey = targetKey;
+                th.blocks = std::move(leading);
+                compileStructure(th);
+                m_threads.push_back(std::move(th));
+            }
+        }
 
         for (size_t i = 0; i < allBlocks.size(); ++i) {
             auto const& b = allBlocks[i];
@@ -1436,7 +1529,29 @@ void ScriptManager::pauseAndResetLayer(CCNode* container) {
 }
 
 void ScriptManager::resumeLayer(CCNode* container, std::string const& layerName) {
-    attachRunnerToLayer(container, layerName);
+    if (!container) return;
+    auto scripts = getScriptsForLayer(layerName);
+
+    auto existing = typeinfo_cast<QuickUiLayerScriptRunner*>(container->getChildByID(LAYER_RUNNER_ID));
+    if (scripts.empty()) {
+        if (existing) {
+            existing->stopAllAndReset();
+            existing->removeFromParent();
+        }
+        return;
+    }
+
+    if (!existing) {
+        existing = QuickUiLayerScriptRunner::create(container, layerName);
+        if (!existing) return;
+        container->addChild(existing, -999);
+    }
+
+    // When leaving Edit Mode on the Home Screen, fire Start Up Game rules right away
+    // so newly coded images & buttons immediately play their animation!
+    bool playStartup = (layerName == "MenuLayer");
+    if (playStartup) s_gameStartupFired = true;
+    existing->bindTargets(playStartup);
 }
 
 void ScriptManager::runLivePreviewForTarget(
