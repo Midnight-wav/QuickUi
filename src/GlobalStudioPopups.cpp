@@ -2,6 +2,7 @@
 #include "CustomContentManager.hpp"
 #include "ScrollHelpers.hpp"
 #include "UiOverrideManager.hpp"
+#include "WorkshopManager.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
@@ -1901,7 +1902,7 @@ void GlobalStudioPopup::buildLevelsTab() {
 }
 
 // ----------------------------------------------------------------------------
-// Tab 4: Save Profiles, Reset to Vanilla, .quickuipack, GD Account & GDrive Sync
+// Tab 5: Save Setups (.qui), Workshop, Reset to Vanilla, GD Account & GDrive Sync
 // ----------------------------------------------------------------------------
 
 void GlobalStudioPopup::buildSaveSyncTab() {
@@ -1909,20 +1910,20 @@ void GlobalStudioPopup::buildSaveSyncTab() {
     menu->setPosition({ 0.f, 0.f });
     m_bodyHost->addChild(menu, 5);
 
-    // LEFT PANEL: Local Saved Profiles & Vanilla Reset
-    auto leftBg = makeDarkBox({ 220.f, 224.f }, 110);
-    leftBg->setPosition({ 126.f, 128.f });
+    // LEFT PANEL: Local Saved Setups / Profiles + Upload to Workshop + (Workshop) Indicator
+    auto leftBg = makeDarkBox({ 238.f, 224.f }, 110);
+    leftBg->setPosition({ 135.f, 128.f });
     m_bodyHost->addChild(leftBg, 1);
 
-    auto profHdr = CCLabelBMFont::create("Saved Setups / Profiles", "goldFont.fnt");
+    auto profHdr = CCLabelBMFont::create("Saved Setups (.qui)", "goldFont.fnt");
     profHdr->setScale(0.50f);
-    profHdr->setPosition({ 126.f, 226.f });
+    profHdr->setPosition({ 135.f, 226.f });
     m_bodyHost->addChild(profHdr, 2);
 
-    auto nameInput = TextInput::create(126.f, "Setup name...", "chatFont.fnt");
+    auto nameInput = TextInput::create(140.f, "Setup name...", "chatFont.fnt");
     nameInput->setScale(0.76f);
     nameInput->setString(m_profileNameInput);
-    nameInput->setPosition({ 86.f, 200.f });
+    nameInput->setPosition({ 94.f, 200.f });
     nameInput->setCallback([this](std::string const& v) { m_profileNameInput = v; });
     m_bodyHost->addChild(nameInput, 4);
 
@@ -1936,25 +1937,28 @@ void GlobalStudioPopup::buildSaveSyncTab() {
             return;
         }
         m_profileNameInput.clear();
-        Notification::create(fmt::format("Saved setup '{}'!", pname), NotificationIcon::Success)->show();
+        Notification::create(fmt::format("Saved setup '{}' (.qui)!", pname), NotificationIcon::Success)->show();
         this->rebuildBody();
     });
-    saveProfBtn->setPosition({ 192.f, 200.f });
+    saveProfBtn->setPosition({ 212.f, 200.f });
     menu->addChild(saveProfBtn);
 
     auto profiles = PackSyncManager::get().listProfiles();
-    auto scroll = createSmoothScroll({ 206.f, 118.f }, { 23.f, 64.f }, m_bodyHost, 3, true);
+    auto scroll = createSmoothScroll({ 224.f, 118.f }, { 23.f, 64.f }, m_bodyHost, 3, true);
     float innerW = scroll->getContentSize().width;
 
     if (profiles.empty()) {
-        auto none = CCLabelBMFont::create("No saved profiles yet.\nSave your setup here to\nswitch back anytime!", "chatFont.fnt");
+        auto none = CCLabelBMFont::create(
+            "No saved setups yet.\nSave your setup here or download\none from the Workshop!",
+            "chatFont.fnt"
+        );
         none->setAlignment(kCCTextAlignmentCenter);
-        none->setScale(0.56f);
+        none->setScale(0.54f);
         none->setColor({ 195, 205, 225 });
         none->setPosition({ innerW / 2.f, 58.f });
         scroll->m_contentLayer->addChild(none);
     } else {
-        float rowH = 34.f;
+        float rowH = 38.f;
         float totalH = std::max(118.f, static_cast<float>(profiles.size()) * rowH + 4.f);
         scroll->m_contentLayer->setContentSize({ innerW, totalH });
         auto pMenu = ScrollFriendlyMenu::create();
@@ -1966,28 +1970,49 @@ void GlobalStudioPopup::buildSaveSyncTab() {
             auto const& pr = profiles[i];
             float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 2.f;
 
-            auto rbg = makeDarkBox({ innerW - 6.f, 30.f }, 140);
-            rbg->setColor({ 36, 44, 72 });
+            auto rbg = makeDarkBox({ innerW - 6.f, 34.f }, 145);
+            rbg->setColor(pr.isWorkshop ? ccColor3B{ 24, 58, 78 } : ccColor3B{ 36, 44, 72 });
             rbg->setPosition({ innerW / 2.f, y });
             scroll->m_contentLayer->addChild(rbg, -1);
 
+            // Title text (narrower when Upload button is also shown)
+            float textMaxW = pr.isWorkshop ? (innerW - 84.f) : (innerW - 122.f);
             auto nLbl = CCLabelBMFont::create(pr.name.c_str(), "bigFont.fnt");
             nLbl->setAnchorPoint({ 0.f, 0.5f });
-            nLbl->limitLabelWidth(100.f, 0.32f, 0.12f);
-            nLbl->setPosition({ 8.f, y + 6.f });
+            nLbl->limitLabelWidth(textMaxW, 0.30f, 0.12f);
+            nLbl->setPosition({ 7.f, y + 7.f });
             scroll->m_contentLayer->addChild(nLbl, 2);
 
-            auto sLbl = CCLabelBMFont::create(formatBytes(pr.sizeBytes).c_str(), "chatFont.fnt");
+            std::string subLine = pr.isWorkshop
+                ? (pr.workshopAuthor.empty()
+                    ? fmt::format("(Workshop)  •  {}", formatBytes(pr.sizeBytes))
+                    : fmt::format("(Workshop) by {}  •  {}", pr.workshopAuthor, formatBytes(pr.sizeBytes)))
+                : formatBytes(pr.sizeBytes);
+            auto sLbl = CCLabelBMFont::create(subLine.c_str(), "chatFont.fnt");
             sLbl->setAnchorPoint({ 0.f, 0.5f });
-            sLbl->setColor({ 165, 225, 255 });
-            sLbl->setScale(0.48f);
-            sLbl->setPosition({ 8.f, y - 7.f });
+            sLbl->setColor(pr.isWorkshop ? ccColor3B{ 115, 245, 255 } : ccColor3B{ 165, 225, 255 });
+            sLbl->limitLabelWidth(textMaxW, 0.46f, 0.18f);
+            sLbl->setPosition({ 7.f, y - 7.f });
             scroll->m_contentLayer->addChild(sLbl, 2);
 
             std::string fileName = pr.fileName;
             std::string dispName = pr.name;
+
+            // Upload button beside your own Saved Setups!
+            if (!pr.isWorkshop) {
+                auto upSpr = ButtonSprite::create("Upload", "goldFont.fnt", "GJ_button_03.png", 0.64f);
+                upSpr->setScale(0.36f);
+                auto upBtn = CCMenuItemExt::createSpriteExtra(upSpr, [this, dispName, fileName](CCMenuItemSpriteExtra*) {
+                    WorkshopUploadPopup::create(dispName, fileName, [this]() {
+                        this->rebuildBody();
+                    })->show();
+                });
+                upBtn->setPosition({ innerW - 92.f, y });
+                pMenu->addChild(upBtn);
+            }
+
             auto loadSpr = ButtonSprite::create("Load", "goldFont.fnt", "GJ_button_01.png", 0.65f);
-            loadSpr->setScale(0.46f);
+            loadSpr->setScale(0.40f);
             auto loadBtn = CCMenuItemExt::createSpriteExtra(loadSpr, [this, fileName, dispName](CCMenuItemSpriteExtra*) {
                 auto res = PackSyncManager::get().loadProfile(fileName);
                 if (!res) {
@@ -1998,28 +2023,28 @@ void GlobalStudioPopup::buildSaveSyncTab() {
                 this->notifyChanged();
                 this->rebuildBody();
             });
-            loadBtn->setPosition({ innerW - 50.f, y });
+            loadBtn->setPosition({ innerW - 48.f, y });
             pMenu->addChild(loadBtn);
 
             auto delSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
-            delSpr->setScale(0.42f);
+            delSpr->setScale(0.38f);
             auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, fileName](CCMenuItemSpriteExtra*) {
                 (void)PackSyncManager::get().deleteProfile(fileName);
                 this->rebuildBody();
             });
-            delBtn->setPosition({ innerW - 16.f, y });
+            delBtn->setPosition({ innerW - 15.f, y });
             pMenu->addChild(delBtn);
         }
         scroll->moveToTop();
     }
 
-    // Back to Normal (Vanilla GD) button — keeps saved profiles safe!
+    // Back to Normal (Vanilla GD) button — keeps saved setups safe!
     auto vanSpr = ButtonSprite::create("Back to Normal GD", "goldFont.fnt", "GJ_button_06.png", 0.68f);
     vanSpr->setScale(0.60f);
     auto vanBtn = CCMenuItemExt::createSpriteExtra(vanSpr, [this](CCMenuItemSpriteExtra*) {
         geode::createQuickPopup(
             "Reset to Normal GD",
-            "Revert ALL active UI edits, custom menus, icons, fonts, audio & level packs back to vanilla Geometry Dash?\n<cg>(Your saved Profiles will remain safe!)</c>",
+            "Revert ALL active UI edits, custom menus, icons, fonts, audio & level packs back to vanilla Geometry Dash?\n<cg>(Your saved Setups will remain safe!)</c>",
             "Cancel",
             "Reset All",
             [this](auto*, bool confirmed) {
@@ -2032,81 +2057,89 @@ void GlobalStudioPopup::buildSaveSyncTab() {
             }
         );
     });
-    vanBtn->setPosition({ 126.f, 38.f });
+    vanBtn->setPosition({ 135.f, 38.f });
     menu->addChild(vanBtn);
 
-    // RIGHT PANEL: Cross-Device .quickuipack, GD Account Sync, & GDrive Backup Mod Sync!
-    auto rightBg = makeDarkBox({ 204.f, 224.f }, 110);
-    rightBg->setPosition({ 348.f, 128.f });
+    // RIGHT PANEL: Texture Pack Workshop + .qui Sharing + GD Account & GDrive Sync!
+    auto rightBg = makeDarkBox({ 190.f, 224.f }, 110);
+    rightBg->setPosition({ 357.f, 128.f });
     m_bodyHost->addChild(rightBg, 1);
 
-    auto syncHdr = CCLabelBMFont::create("Cross-Device & Cloud", "goldFont.fnt");
-    syncHdr->setScale(0.48f);
-    syncHdr->setPosition({ 348.f, 226.f });
-    m_bodyHost->addChild(syncHdr, 2);
+    // 1. Multiplayer Texture Pack Workshop button
+    auto wsSpr = ButtonSprite::create("Texture Pack Workshop", "goldFont.fnt", "GJ_button_03.png", 0.68f);
+    wsSpr->setScale(0.56f);
+    auto wsBtn = CCMenuItemExt::createSpriteExtra(wsSpr, [this](CCMenuItemSpriteExtra*) {
+        WorkshopBrowserPopup::create([this]() {
+            this->notifyChanged();
+            this->rebuildBody();
+        })->show();
+    });
+    wsBtn->setPosition({ 357.f, 214.f });
+    menu->addChild(wsBtn);
 
-    // 1. Portable .quickuipack Export / Import
-    auto packTitle = CCLabelBMFont::create("Portable .quickuipack (Full Pack):", "chatFont.fnt");
-    packTitle->setScale(0.55f);
+    // 2. Portable .qui File Export & Load
+    auto packTitle = CCLabelBMFont::create("Share / Load .qui Texture Packs:", "chatFont.fnt");
+    packTitle->setScale(0.52f);
     packTitle->setColor({ 255, 230, 120 });
-    packTitle->setPosition({ 348.f, 206.f });
+    packTitle->setPosition({ 357.f, 184.f });
     m_bodyHost->addChild(packTitle, 2);
 
-    auto expSpr = ButtonSprite::create("Export", "goldFont.fnt", "GJ_button_01.png", 0.68f);
-    expSpr->setScale(0.58f);
+    auto expSpr = ButtonSprite::create("Export .qui", "goldFont.fnt", "GJ_button_01.png", 0.64f);
+    expSpr->setScale(0.50f);
     auto expBtn = CCMenuItemExt::createSpriteExtra(expSpr, [this](CCMenuItemSpriteExtra*) {
         file::FilePickOptions opts;
-        opts.defaultPath = Mod::get()->getSaveDir() / "MyQuickUiPack.quickuipack";
-        opts.filters.push_back({ "QuickUi Pack", { "*.quickuipack", "*.zip" } });
+        opts.defaultPath = Mod::get()->getSaveDir() / "MyTexturePack.qui";
+        opts.filters.push_back({ "QuickUi Texture Pack (.qui)", { "*.qui", "*.quickuipack", "*.zip" } });
         m_pickTask.spawn(file::pick(file::PickMode::SaveFile, opts), [](file::PickResult res) {
             if (!res || !res.unwrap()) return;
-            auto r = PackSyncManager::get().exportPackToPath(*res.unwrap(), "Exported Pack");
+            auto dest = *res.unwrap();
+            auto r = PackSyncManager::get().exportPackToPath(dest, "Exported Texture Pack");
             if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
-            else Notification::create("Exported full .quickuipack!", NotificationIcon::Success)->show();
+            else Notification::create("Exported .qui Texture Pack!", NotificationIcon::Success)->show();
         });
     });
-    expBtn->setPosition({ 302.f, 184.f });
+    expBtn->setPosition({ 312.f, 160.f });
     menu->addChild(expBtn);
 
-    auto impSpr = ButtonSprite::create("Import", "goldFont.fnt", "GJ_button_05.png", 0.68f);
-    impSpr->setScale(0.58f);
+    auto impSpr = ButtonSprite::create("Load .qui", "goldFont.fnt", "GJ_button_05.png", 0.64f);
+    impSpr->setScale(0.50f);
     auto impBtn = CCMenuItemExt::createSpriteExtra(impSpr, [this](CCMenuItemSpriteExtra*) {
         file::FilePickOptions opts;
-        opts.filters.push_back({ "QuickUi Pack", { "*.quickuipack", "*.zip" } });
+        opts.filters.push_back({ "QuickUi Texture Pack (.qui)", { "*.qui", "*.quickuipack", "*.zip" } });
         m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
             if (!res || !res.unwrap()) return;
             auto r = PackSyncManager::get().importPackFromPath(*res.unwrap());
             if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
             else {
-                Notification::create("Imported .quickuipack! Refreshing...", NotificationIcon::Success)->show();
+                Notification::create("Loaded .qui Texture Pack! Refreshing...", NotificationIcon::Success)->show();
                 this->notifyChanged();
                 this->rebuildBody();
             }
         });
     });
-    impBtn->setPosition({ 394.f, 184.f });
+    impBtn->setPosition({ 402.f, 160.f });
     menu->addChild(impBtn);
 
-    // 2. GD Account Sync
+    // 3. GD Account Sync
     auto gdTitle = CCLabelBMFont::create("GD Account Cloud Sync:", "chatFont.fnt");
-    gdTitle->setScale(0.55f);
+    gdTitle->setScale(0.52f);
     gdTitle->setColor({ 140, 240, 255 });
-    gdTitle->setPosition({ 348.f, 152.f });
+    gdTitle->setPosition({ 357.f, 128.f });
     m_bodyHost->addChild(gdTitle, 2);
 
-    auto gdSaveSpr = ButtonSprite::create("Save GD", "goldFont.fnt", "GJ_button_02.png", 0.65f);
-    gdSaveSpr->setScale(0.56f);
+    auto gdSaveSpr = ButtonSprite::create("Save GD", "goldFont.fnt", "GJ_button_02.png", 0.64f);
+    gdSaveSpr->setScale(0.52f);
     auto gdSaveBtn = CCMenuItemExt::createSpriteExtra(gdSaveSpr, [this](CCMenuItemSpriteExtra*) {
         auto r = PackSyncManager::get().syncToGdAccount();
         if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
         else FLAlertLayer::create("GD Account Sync", r.unwrap(), "OK")->show();
         this->rebuildBody();
     });
-    gdSaveBtn->setPosition({ 302.f, 128.f });
+    gdSaveBtn->setPosition({ 312.f, 104.f });
     menu->addChild(gdSaveBtn);
 
-    auto gdLoadSpr = ButtonSprite::create("Load GD", "goldFont.fnt", "GJ_button_05.png", 0.65f);
-    gdLoadSpr->setScale(0.56f);
+    auto gdLoadSpr = ButtonSprite::create("Load GD", "goldFont.fnt", "GJ_button_05.png", 0.64f);
+    gdLoadSpr->setScale(0.52f);
     auto gdLoadBtn = CCMenuItemExt::createSpriteExtra(gdLoadSpr, [this](CCMenuItemSpriteExtra*) {
         auto r = PackSyncManager::get().restoreFromGdAccount();
         if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
@@ -2116,33 +2149,33 @@ void GlobalStudioPopup::buildSaveSyncTab() {
             this->rebuildBody();
         }
     });
-    gdLoadBtn->setPosition({ 394.f, 128.f });
+    gdLoadBtn->setPosition({ 402.f, 104.f });
     menu->addChild(gdLoadBtn);
 
-    // 3. GDrive Backup Mod Sync
+    // 4. GDrive Backup Mod Sync
     std::string bkMod = PackSyncManager::get().getDetectedBackupModName();
     std::string gdStatusStr = !bkMod.empty()
         ? fmt::format("GDrive Sync ({}):", bkMod)
         : "GDrive Backup Mod Sync:";
     auto gdrTitle = CCLabelBMFont::create(gdStatusStr.c_str(), "chatFont.fnt");
-    gdrTitle->limitLabelWidth(190.f, 0.54f, 0.22f);
+    gdrTitle->limitLabelWidth(178.f, 0.52f, 0.22f);
     gdrTitle->setColor(!bkMod.empty() ? ccColor3B{ 125, 255, 165 } : ccColor3B{ 255, 200, 140 });
-    gdrTitle->setPosition({ 348.f, 94.f });
+    gdrTitle->setPosition({ 357.f, 72.f });
     m_bodyHost->addChild(gdrTitle, 2);
 
-    auto gdrSaveSpr = ButtonSprite::create("Pack GDrive", "goldFont.fnt", "GJ_button_01.png", 0.62f);
-    gdrSaveSpr->setScale(0.50f);
+    auto gdrSaveSpr = ButtonSprite::create("Pack GDrive", "goldFont.fnt", "GJ_button_01.png", 0.60f);
+    gdrSaveSpr->setScale(0.46f);
     auto gdrSaveBtn = CCMenuItemExt::createSpriteExtra(gdrSaveSpr, [this](CCMenuItemSpriteExtra*) {
         auto r = PackSyncManager::get().syncToGDriveBackup();
         if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
         else FLAlertLayer::create("GDrive Backup Sync", r.unwrap(), "OK")->show();
         this->rebuildBody();
     });
-    gdrSaveBtn->setPosition({ 300.f, 68.f });
+    gdrSaveBtn->setPosition({ 310.f, 46.f });
     menu->addChild(gdrSaveBtn);
 
-    auto gdrLoadSpr = ButtonSprite::create("Restore", "goldFont.fnt", "GJ_button_03.png", 0.62f);
-    gdrLoadSpr->setScale(0.52f);
+    auto gdrLoadSpr = ButtonSprite::create("Restore", "goldFont.fnt", "GJ_button_03.png", 0.60f);
+    gdrLoadSpr->setScale(0.50f);
     auto gdrLoadBtn = CCMenuItemExt::createSpriteExtra(gdrLoadSpr, [this](CCMenuItemSpriteExtra*) {
         auto r = PackSyncManager::get().restoreFromGDriveBackup();
         if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
@@ -2152,18 +2185,8 @@ void GlobalStudioPopup::buildSaveSyncTab() {
             this->rebuildBody();
         }
     });
-    gdrLoadBtn->setPosition({ 396.f, 68.f });
+    gdrLoadBtn->setPosition({ 404.f, 46.f });
     menu->addChild(gdrLoadBtn);
-
-    auto noteLbl = CCLabelBMFont::create(
-        "Tip: Export/GDrive packs include\nall PNGs, fonts & MP3s!",
-        "chatFont.fnt"
-    );
-    noteLbl->setAlignment(kCCTextAlignmentCenter);
-    noteLbl->setScale(0.50f);
-    noteLbl->setColor({ 185, 205, 230 });
-    noteLbl->setPosition({ 348.f, 36.f });
-    m_bodyHost->addChild(noteLbl, 2);
 }
 
 // ============================================================================

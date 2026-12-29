@@ -145,6 +145,25 @@ void PackSyncManager::reloadAllManagers() {
     ScriptManager::get().reloadFromDisk();
 }
 
+namespace {
+
+asp::fs::Path workshopMetaPath(asp::fs::Path const& profilesDir) {
+    return profilesDir / "workshop_meta.json";
+}
+
+matjson::Value loadWorkshopMeta(asp::fs::Path const& profilesDir) {
+    auto res = file::readJson(workshopMetaPath(profilesDir));
+    if (res && res.unwrap().isObject()) return res.unwrap();
+    return matjson::Value::object();
+}
+
+void saveWorkshopMeta(asp::fs::Path const& profilesDir, matjson::Value const& meta) {
+    (void)file::createDirectoryAll(profilesDir);
+    (void)file::writeStringSafe(workshopMetaPath(profilesDir), meta.dump(2));
+}
+
+} // namespace
+
 std::vector<ProfileInfo> PackSyncManager::listProfiles() const {
     std::vector<ProfileInfo> out;
     auto dir = getProfilesDir();
@@ -152,10 +171,13 @@ std::vector<ProfileInfo> PackSyncManager::listProfiles() const {
     auto stdDir = std::filesystem::path(dir.native());
     if (!std::filesystem::exists(stdDir, ec)) return out;
 
+    auto wsMeta = loadWorkshopMeta(dir);
+
     for (auto const& ent : std::filesystem::directory_iterator(stdDir, ec)) {
         if (!ent.is_regular_file(ec)) continue;
         auto p = ent.path();
-        if (string::toLower(p.extension().string()) != ".quickuipack") continue;
+        std::string ext = string::toLower(p.extension().string());
+        if (ext != ".qui" && ext != ".quickuipack") continue;
 
         ProfileInfo info;
         info.fileName = p.filename().string();
@@ -177,10 +199,36 @@ std::vector<ProfileInfo> PackSyncManager::listProfiles() const {
                         if (m.contains("savedAt") && m["savedAt"].isString()) {
                             info.savedAt = m["savedAt"].asString().unwrapOr("");
                         }
+                        if (m.contains("isWorkshop") && m["isWorkshop"].isBool()) {
+                            info.isWorkshop = m["isWorkshop"].asBool().unwrapOr(false);
+                        }
+                        if (m.contains("workshopAuthor") && m["workshopAuthor"].isString()) {
+                            info.workshopAuthor = m["workshopAuthor"].asString().unwrapOr("");
+                        }
                     }
                 }
             }
         }
+
+        // Check Workshop metadata sidecar (fast & reliable for downloaded Workshop .qui files!)
+        if (wsMeta.contains(info.fileName) && wsMeta[info.fileName].isObject()) {
+            auto const& wm = wsMeta[info.fileName];
+            info.isWorkshop = true;
+            if (wm.contains("name") && wm["name"].isString()) {
+                std::string n = wm["name"].asString().unwrapOr("");
+                if (!n.empty()) info.name = n;
+            }
+            if (wm.contains("author") && wm["author"].isString()) {
+                info.workshopAuthor = wm["author"].asString().unwrapOr("");
+            }
+            if (wm.contains("packId") && wm["packId"].isString()) {
+                info.workshopPackId = wm["packId"].asString().unwrapOr("");
+            }
+            if (wm.contains("savedAt") && wm["savedAt"].isString() && info.savedAt.empty()) {
+                info.savedAt = wm["savedAt"].asString().unwrapOr("");
+            }
+        }
+
         out.push_back(std::move(info));
     }
 
@@ -196,11 +244,48 @@ Result<std::string> PackSyncManager::saveProfile(std::string const& profileName)
     auto dir = getProfilesDir();
     (void)file::createDirectoryAll(dir);
 
-    std::string fileName = sanitizeProfileName(trimmed) + ".quickuipack";
+    std::string fileName = sanitizeProfileName(trimmed) + ".qui";
     auto dest = dir / fileName;
     auto res = exportPackToPath(dest, trimmed);
     if (!res) return Err(res.unwrapErr());
     return Ok(fileName);
+}
+
+Result<std::string> PackSyncManager::saveWorkshopProfile(
+    std::string const& packName,
+    std::string const& authorName,
+    std::string const& packId,
+    std::vector<uint8_t> const& rawQuiBytes
+) {
+    if (rawQuiBytes.empty()) return Err("Downloaded .qui file was empty.");
+    std::string trimmed = packName.empty() ? "Workshop Pack" : packName;
+    auto dir = getProfilesDir();
+    (void)file::createDirectoryAll(dir);
+
+    std::string shortId = packId.size() > 8 ? packId.substr(packId.size() - 8) : packId;
+    std::string fileName = fmt::format("ws_{}_{}.qui", sanitizeProfileName(trimmed), sanitizeProfileName(shortId));
+    auto dest = dir / fileName;
+
+    auto wRes = file::writeBinarySafe(dest, rawQuiBytes);
+    if (!wRes) return Err(fmt::format("Failed to save Workshop setup: {}", wRes.unwrapErr()));
+
+    auto meta = loadWorkshopMeta(dir);
+    matjson::Value entry = matjson::Value::object();
+    entry["name"] = trimmed;
+    entry["author"] = authorName;
+    entry["packId"] = packId;
+    entry["savedAt"] = makeTimestampString();
+    meta[fileName] = std::move(entry);
+    saveWorkshopMeta(dir, meta);
+
+    return Ok(fileName);
+}
+
+Result<std::vector<uint8_t>> PackSyncManager::readProfileBytes(std::string const& fileName) const {
+    auto src = getProfilesDir() / fileName;
+    auto res = file::readBinary(src);
+    if (!res) return Err(fmt::format("Could not read saved setup: {}", res.unwrapErr()));
+    return Ok(res.unwrap());
 }
 
 Result<> PackSyncManager::loadProfile(std::string const& fileName) {
@@ -210,12 +295,19 @@ Result<> PackSyncManager::loadProfile(std::string const& fileName) {
 
 Result<> PackSyncManager::deleteProfile(std::string const& fileName) {
     std::error_code ec;
-    auto p = std::filesystem::path((getProfilesDir() / fileName).native());
+    auto dir = getProfilesDir();
+    auto p = std::filesystem::path((dir / fileName).native());
     if (!std::filesystem::exists(p, ec)) {
         return Err("Profile file not found.");
     }
     std::filesystem::remove(p, ec);
     if (ec) return Err(fmt::format("Could not delete profile: {}", ec.message()));
+
+    auto meta = loadWorkshopMeta(dir);
+    if (meta.contains(fileName)) {
+        meta.erase(fileName);
+        saveWorkshopMeta(dir, meta);
+    }
     return Ok();
 }
 

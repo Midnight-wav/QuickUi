@@ -4,7 +4,7 @@
 
 Customize nearly every screen in Geometry Dash right inside the game—add online or local levels straight into the **Main RobTop Levels** carousel (with instant auto-play and live progress syncing), switch official & custom Demons to their **real Demon tier ratings**, edit any logo/text/star count/percentage, build completely custom menus with interactive **Level Lists**, replace difficulty faces & sprites globally, upload custom `.ttf`/`.otf` fonts and `.mp3`/Jukebox music, and save or sync your entire setup across devices.
 
-> **Latest Release:** [`v4.0.0`](https://github.com/Midnight-wav/QuickUi/releases/tag/v4.0.0) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
+> **Latest Release:** [`v5.0.0`](https://github.com/Midnight-wav/QuickUi/releases/tag/v5.0.0) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
 
 ## Screenshots
 
@@ -29,6 +29,13 @@ Customize nearly every screen in Geometry Dash right inside the game—add onlin
 | Replace backgrounds, every button icon, the bottom menu row, ground colors, and logos with any image. | Customize every button, background, and color across the Creator Hub and other GD menus. |
 
 ## Key Features
+
+### Multiplayer Texture Pack Workshop, `.qui` Sharing & Workshop Points (`v5.0.0`)
+- **Export & Load `.qui` Texture Packs (`Global -> Sync`):** Export your entire setup (UI edits, custom menus, icons, fonts, audio, scripts, and main levels) as a single portable `.qui` file to share with friends, or load any `.qui` (or legacy `.quickuipack`) file in one click.
+- **Live Multiplayer Texture Pack Workshop:** Open **`Texture Pack Workshop`** from Sync to browse, search, sort (**Newest** / **Top Downloads**), and download community-published Texture Packs from players worldwide.
+- **`(Workshop)` Saved Setups & Per-Setup `Upload` Buttons:** Downloaded community packs appear in your **Saved Setups** tagged with **`(Workshop)`** and the creator's name, while every one of your own Saved Setups has a 1-tap **`Upload`** button right beside it.
+- **Automated NSFW & Slur Scanner (`"Checking for nsfw...."`):** Before publishing, every `.qui` pack is automatically scanned across all text, hidden/low-opacity elements, leetspeak/obfuscated slurs, and opacity-boosted image layers. Once approved, choose **`Cancel`** or **`Publish`**.
+- **Profile Workshop Points Counter:** Every Geometry Dash player's `ProfilePage` now displays a live **Workshop Points** stat counter showing how many Texture Packs they have published to the Workshop (tap it for total community downloads!).
 
 ### Visual Code & Scratch Block Scripting Studio (`v4.0.0`)
 - **`Code` Button on Any Button / Element:** Open **Properties** on any Geometry Dash button, label, sprite, or custom element to add animated special effects!

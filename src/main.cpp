@@ -4,6 +4,7 @@
 #include "QuickUiOverlay.hpp"
 #include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
+#include "WorkshopManager.hpp"
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/BoomScrollLayer.hpp>
@@ -11,6 +12,7 @@
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GJUserScore.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameManager.hpp>
 #include <Geode/binding/LevelDownloadDelegate.hpp>
@@ -708,11 +710,18 @@ class $modify(QuickUiShopLayer, GJShopLayer) {
 // ============================================================================
 
 class $modify(QuickUiProfilePage, ProfilePage) {
-    static void onModify(auto& self) { (void)self.setHookPriority("ProfilePage::init", -100); }
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("ProfilePage::init", -100);
+        (void)self.setHookPriority("ProfilePage::loadPageFromUserInfo", -100);
+    }
     bool init(int accountID, bool ownProfile) {
         if (!ProfilePage::init(accountID, ownProfile)) return false;
         if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "ProfilePage", true);
         return true;
+    }
+    void loadPageFromUserInfo(GJUserScore* score) {
+        ProfilePage::loadPageFromUserInfo(score);
+        WorkshopManager::attachProfilePointsCounter(this, score);
     }
 };
 

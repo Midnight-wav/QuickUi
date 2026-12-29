@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v4.0.0",
+	"version": "v5.0.0",
 	"developer": "QuickUi",
-	"description": "Ultimate in-game Geometry Dash UI, Main Levels, Visual Code & Scratch Block Scripting, and Texture Pack Studio: add custom main levels with auto-play, real Demon ratings, If/Then Move/Rotate/Size trigger animations + Scratch-style code blocks, custom fonts & music, and cross-device sync!",
+	"description": "Ultimate in-game Geometry Dash UI, Texture Pack Workshop, Visual Code & Scratch Block Studio: export/load .qui packs, browse & publish on the live Multiplayer Texture Pack Workshop with automated NSFW/slur scanning, earn Profile Workshop Points, add custom main levels with real Demon ratings, and script animations with Scratch blocks!",
 	"tags": [
 		"customization",
 		"interface",

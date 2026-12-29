@@ -3,3 +3,6 @@ build-*/
 *.geode
 !dist/quickui.quickui.geode
 .DS_Store
+workshop-backend/node_modules/
+.firebaserc
+

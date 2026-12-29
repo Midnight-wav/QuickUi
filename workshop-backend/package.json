@@ -1,0 +1,17 @@
+{
+  "name": "quickui-workshop-backend",
+  "version": "1.0.0",
+  "description": "Multiplayer Texture Pack Workshop & Automated NSFW/Slur Moderation API for QuickUi (Geometry Dash Geode Mod)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.0",
+    "adm-zip": "^0.5.16",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
+  }
+}

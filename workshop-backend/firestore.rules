@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All Workshop reads and writes are handled exclusively by the Cloud Run backend
+    // using server credentials after automated NSFW/slur moderation.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

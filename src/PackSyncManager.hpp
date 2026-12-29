@@ -13,6 +13,9 @@ struct ProfileInfo {
     std::string fileName;
     std::string savedAt;
     uint64_t sizeBytes = 0;
+    bool isWorkshop = false;
+    std::string workshopAuthor;
+    std::string workshopPackId;
 };
 
 class PackSyncManager {
@@ -22,16 +25,23 @@ public:
     asp::fs::Path getProfilesDir() const;
     asp::fs::Path getGDriveBackupPackPath() const;
 
-    // Local Named Profiles / Snapshots (switch setups or revert to vanilla & jump back anytime!)
+    // Local Named Profiles / Snapshots (.qui & legacy .quickuipack)
     std::vector<ProfileInfo> listProfiles() const;
     geode::Result<std::string> saveProfile(std::string const& profileName);
+    geode::Result<std::string> saveWorkshopProfile(
+        std::string const& packName,
+        std::string const& authorName,
+        std::string const& packId,
+        std::vector<uint8_t> const& rawQuiBytes
+    );
+    geode::Result<std::vector<uint8_t>> readProfileBytes(std::string const& fileName) const;
     geode::Result<> loadProfile(std::string const& fileName);
     geode::Result<> deleteProfile(std::string const& fileName);
 
     // Reset all active QuickUi customizations to vanilla GD (keeps saved profiles safe!)
     void resetAllToVanilla();
 
-    // Portable Cross-Device .quickuipack ZIP export & import
+    // Portable Cross-Device .qui / .quickuipack ZIP export & import
     geode::Result<> exportPackToPath(asp::fs::Path const& destPath, std::string const& packName = "QuickUi Pack");
     geode::Result<> importPackFromPath(asp::fs::Path const& srcPath);
 
