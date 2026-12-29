@@ -23,6 +23,11 @@ Customize nearly every screen in Geometry Dash right inside the game—add onlin
 | ![Deadlocked showing Medium Demon face and label](docs/screenshots/robtop-real-demons-deadlocked.jpg) | ![Dash customized with custom name, resized Demon face, and custom stars](docs/screenshots/custom-dash-level-page.jpg) |
 | Enable **RobTop Real Demons**: Clubstep & ToE 2 → **Easy Demon**, Deadlocked → **Medium Demon**. | Rename levels, swap & resize difficulty faces, edit stars/orbs/coins, and override percentages. |
 
+| Fully Replaced Main Menu | Custom Creator Hub (`CreatorLayer`) |
+| :---: | :---: |
+| ![Main menu with custom background, replaced play/icon/creator buttons, bottom bar icons, and RobTop logo](docs/screenshots/custom-home-screen-showcase.jpg) | ![Creator Hub with custom background, replaced button sprites, and tinted buttons](docs/screenshots/custom-creator-hub.jpg) |
+| Replace backgrounds, every button icon, the bottom menu row, ground colors, and logos with any image. | Customize every button, background, and color across the Creator Hub and other GD menus. |
+
 ## Key Features
 
 ### Main RobTop Levels Studio (`v3.2.0 – v3.3.1`)
