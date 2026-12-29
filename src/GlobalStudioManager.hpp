@@ -259,6 +259,12 @@ public:
     bool getShowCreateNewSlot() const { return m_showCreateNewSlot; }
     void setShowCreateNewSlot(bool show);
 
+    bool getShowRealDemonRating() const { return m_showRealDemonRating; }
+    void setShowRealDemonRating(bool show);
+
+    bool getRobtopRealDemonRatings() const { return m_robtopRealDemonRatings; }
+    void setRobtopRealDemonRatings(bool enabled);
+
     std::vector<CustomMainLevelEntry> const& getCustomMainLevels() const {
         return m_customMainLevels;
     }
@@ -266,9 +272,19 @@ public:
     CustomMainLevelEntry addCustomMainLevel(CustomMainLevelEntry entry);
     void removeCustomMainLevel(std::string const& id);
     void moveCustomMainLevel(std::string const& id, int delta);
+    void syncStatsFromPlayedLevel(GJGameLevel* level);
+
+    // Compute exact page index inside buildMainLevelsDynamicArray()
+    int getCustomMainLevelStartPageIndex() const;
+    int getCustomMainLevelPageIndex(std::string const& id) const;
+    int getLastCustomMainLevelPageIndex() const;
 
     static int extractDifficultyCode(GJGameLevel* level);
+    static int getRobtopRealDemonCode(int officialLevelID);
     static std::string difficultyFrameForCode(int diffCode);
+    static cocos2d::CCSpriteFrame* getDifficultySpriteFrame(int diffCode, bool useRealDemonFace);
+    static std::string demonRatingTextForCode(int diffCode);
+    static cocos2d::ccColor3B demonRatingColorForCode(int diffCode);
     static cocos2d::ccColor3B defaultColorForDifficulty(int diffCode);
     static CustomMainLevelEntry makeCustomMainFromGameLevel(GJGameLevel* level);
     static GJGameLevel* findRealLevelForCustomMain(CustomMainLevelEntry const& entry);
@@ -280,6 +296,10 @@ public:
     // Pending target page when returning to LevelSelectLayer after adding a main level
     void setPendingMainLevelPage(int page) { m_pendingMainLevelPage = page; }
     int consumePendingMainLevelPage();
+
+    // Return target page when quitting PlayLayer launched from a Custom Main Level
+    void setReturnMainLevelPage(int page) { m_returnMainLevelPage = page; }
+    int consumeReturnMainLevelPage();
 
     // Serialization helpers for PackSyncManager (compact JSON for GD Account Sync)
     matjson::Value toJson() const;
@@ -304,7 +324,10 @@ private:
     std::vector<int> m_hiddenMainLevels;
     std::vector<CustomMainLevelEntry> m_customMainLevels;
     bool m_showCreateNewSlot = true;
+    bool m_showRealDemonRating = false;
+    bool m_robtopRealDemonRatings = false;
     int m_pendingMainLevelPage = -1;
+    int m_returnMainLevelPage = -1;
 
     bool m_loaded = false;
 };

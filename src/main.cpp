@@ -8,7 +8,12 @@
 #include <Geode/binding/BoomScrollLayer.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
+#include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/LevelDownloadDelegate.hpp>
+#include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/modify/BoomScrollLayer.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCSpriteFrameCache.hpp>
@@ -19,6 +24,7 @@
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJGarageLayer.hpp>
 #include <Geode/modify/GJShopLayer.hpp>
+#include <Geode/modify/GameManager.hpp>
 #include <Geode/modify/GauntletSelectLayer.hpp>
 #include <Geode/modify/LeaderboardsLayer.hpp>
 #include <Geode/modify/LevelBrowserLayer.hpp>
@@ -42,6 +48,7 @@
 #include <Geode/ui/BasedButtonSprite.hpp>
 #include <Geode/ui/NineSlice.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/ui/Popup.hpp>
 
 using namespace geode::prelude;
 using namespace quickui;
@@ -517,19 +524,18 @@ class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
 
     bool init(int page) {
         int pending = GlobalStudioManager::get().consumePendingMainLevelPage();
-        if (pending >= 0) {
-            page = pending;
-        }
+        int targetPage = (pending >= 0) ? pending : page;
+        int initPage = (targetPage >= 0 && targetPage <= 22) ? targetPage : 0;
 
         s_inLevelSelectInit = true;
-        bool ok = LevelSelectLayer::init(page);
+        bool ok = LevelSelectLayer::init(initPage);
         s_inLevelSelectInit = false;
         if (!ok) return false;
 
         if (m_scrollLayer && m_scrollLayer->m_dynamicObjects && m_scrollLayer->m_dynamicObjects->count() > 0) {
             int maxIdx = static_cast<int>(m_scrollLayer->m_dynamicObjects->count()) - 1;
-            int clamped = std::clamp(page, 0, maxIdx);
-            if (clamped != page) {
+            int clamped = std::clamp(targetPage, 0, maxIdx);
+            if (clamped != initPage || pending >= 0) {
                 m_scrollLayer->instantMoveToPage(clamped);
             }
             if (m_backgroundSprite) {
@@ -794,8 +800,160 @@ class $modify(QuickUiLabelBMFont, CCLabelBMFont) {
     }
 };
 
+namespace {
+
+void launchCustomMainLevelNow(GJGameLevel* realLvl, int returnPage) {
+    if (!realLvl) return;
+    if (realLvl->m_songID > 0) {
+        if (auto mdm = MusicDownloadManager::sharedState()) {
+            if (!mdm->isSongDownloaded(realLvl->m_songID)) {
+                mdm->downloadSong(realLvl->m_songID);
+            }
+        }
+    }
+    if (auto fmod = FMODAudioEngine::sharedEngine()) {
+        fmod->playEffect("playSound_01.ogg");
+    }
+    if (returnPage >= 0) {
+        GlobalStudioManager::get().setReturnMainLevelPage(returnPage);
+    }
+    if (auto sc = PlayLayer::scene(realLvl, false)) {
+        CCDirector::get()->replaceScene(CCTransitionFade::create(0.5f, sc));
+    }
+}
+
+class CustomMainLevelLauncherPopup : public geode::Popup, public LevelDownloadDelegate {
+public:
+    static CustomMainLevelLauncherPopup* create(CustomMainLevelEntry entry, int returnPage) {
+        auto ret = new CustomMainLevelLauncherPopup();
+        if (ret && ret->init(std::move(entry), returnPage)) {
+            ret->autorelease();
+            return ret;
+        }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+
+    ~CustomMainLevelLauncherPopup() override {
+        detachDelegate();
+    }
+
+protected:
+    void detachDelegate() {
+        if (auto glm = GameLevelManager::sharedState()) {
+            if (glm->m_levelDownloadDelegate == this) {
+                glm->m_levelDownloadDelegate = nullptr;
+            }
+        }
+    }
+
+    bool init(CustomMainLevelEntry entry, int returnPage) {
+        if (!Popup::init(280.f, 152.f, "GJ_square01.png")) return false;
+        m_entry = std::move(entry);
+        m_returnPage = returnPage;
+
+        this->setID("quickui.quickui/custom-main-launcher");
+        this->setTitle(m_entry.name.c_str(), "goldFont.fnt", 0.68f, 20.f);
+
+        auto sub = CCLabelBMFont::create("Downloading level to play...", "bigFont.fnt");
+        sub->limitLabelWidth(240.f, 0.36f, 0.14f);
+        sub->setColor({ 180, 240, 255 });
+        sub->setPosition({ m_size.width / 2.f, m_size.height - 52.f });
+        m_mainLayer->addChild(sub, 2);
+
+        if (auto spin = CCSprite::create("loadingCircle.png")) {
+            spin->setScale(0.65f);
+            spin->setPosition({ m_size.width / 2.f, m_size.height / 2.f - 4.f });
+            spin->runAction(CCRepeatForever::create(CCRotateBy::create(1.0f, 360.f)));
+            m_mainLayer->addChild(spin, 3);
+        }
+
+        auto menu = CCMenu::create();
+        menu->setPosition({ 0.f, 0.f });
+        m_mainLayer->addChild(menu, 5);
+
+        auto cancelSpr = ButtonSprite::create("Cancel", "goldFont.fnt", "GJ_button_06.png", 0.68f);
+        cancelSpr->setScale(0.62f);
+        auto cancelBtn = CCMenuItemExt::createSpriteExtra(cancelSpr, [this](CCMenuItemSpriteExtra*) {
+            this->onClose(nullptr);
+        });
+        cancelBtn->setPosition({ m_size.width / 2.f, 26.f });
+        menu->addChild(cancelBtn);
+
+        if (auto glm = GameLevelManager::sharedState()) {
+            glm->m_levelDownloadDelegate = this;
+            glm->downloadLevel(m_entry.levelID, false, 0);
+        } else {
+            Notification::create("GameLevelManager unavailable", NotificationIcon::Error)->show();
+            return false;
+        }
+        return true;
+    }
+
+    void onClose(CCObject* sender) override {
+        m_closed = true;
+        detachDelegate();
+        Popup::onClose(sender);
+    }
+
+    void levelDownloadFinished(GJGameLevel* level) override {
+        detachDelegate();
+        if (m_closed) return;
+        m_closed = true;
+
+        int retPage = m_returnPage;
+        Ref<GJGameLevel> safeLevel = level;
+        Popup::onClose(nullptr);
+
+        if (!safeLevel || safeLevel->m_levelString.empty()) {
+            Notification::create("Downloaded level data was empty!", NotificationIcon::Error)->show();
+            return;
+        }
+
+        if (auto glm = GameLevelManager::sharedState()) {
+            glm->saveLevel(safeLevel);
+        }
+        GlobalStudioManager::get().syncStatsFromPlayedLevel(safeLevel);
+        launchCustomMainLevelNow(safeLevel, retPage);
+    }
+
+    void levelDownloadFailed(int response) override {
+        detachDelegate();
+        if (m_closed) return;
+        m_closed = true;
+        Popup::onClose(nullptr);
+        Notification::create(
+            fmt::format("Failed to download '{}' (error {})", m_entry.name, response),
+            NotificationIcon::Error
+        )->show();
+    }
+
+    CustomMainLevelEntry m_entry;
+    int m_returnPage = -1;
+    bool m_closed = false;
+};
+
+} // namespace
+
+class $modify(QuickUiGameManager, GameManager) {
+    void returnToLastScene(GJGameLevel* level) {
+        int returnPage = GlobalStudioManager::get().consumeReturnMainLevelPage();
+        if (returnPage >= 0) {
+            if (level) {
+                GlobalStudioManager::get().syncStatsFromPlayedLevel(level);
+            }
+            GlobalStudioManager::get().setPendingMainLevelPage(returnPage);
+            this->fadeInMenuMusic();
+            CCDirector::get()->replaceScene(CCTransitionFade::create(0.5f, LevelSelectLayer::scene(0)));
+            return;
+        }
+        GameManager::returnToLastScene(level);
+    }
+};
+
 class $modify(QuickUiLevelPage, LevelPage) {
     static constexpr auto CREATE_NEW_SUBTITLE_ID = "quickui.quickui/create-new-subtitle";
+    static constexpr auto DEMON_RATING_LABEL_ID = "quickui.quickui/demon-rating-label";
 
     struct Fields {
         std::vector<Ref<CCNode>> hiddenForCreateNew;
@@ -805,7 +963,32 @@ class $modify(QuickUiLevelPage, LevelPage) {
         float origDiffScaleY = 1.f;
     };
 
+    void removeDemonRatingLabel() {
+        if (m_levelDisplay) {
+            if (auto lbl = m_levelDisplay->getChildByID(DEMON_RATING_LABEL_ID)) {
+                lbl->removeFromParent();
+            }
+        }
+    }
+
+    void applyDemonRatingLabel(int diffCode) {
+        removeDemonRatingLabel();
+        if (!m_levelDisplay || !m_difficultySprite) return;
+        std::string txt = GlobalStudioManager::demonRatingTextForCode(diffCode);
+        if (txt.empty()) return;
+
+        auto lbl = CCLabelBMFont::create(txt.c_str(), "bigFont.fnt");
+        if (!lbl) return;
+        lbl->setID(DEMON_RATING_LABEL_ID);
+        lbl->limitLabelWidth(76.f, 0.28f, 0.14f);
+        lbl->setColor(GlobalStudioManager::demonRatingColorForCode(diffCode));
+        auto diffPos = m_difficultySprite->getPosition();
+        lbl->setPosition({ diffPos.x, diffPos.y - 22.f });
+        m_levelDisplay->addChild(lbl, 6);
+    }
+
     void restoreCreateNewTweaks() {
+        removeDemonRatingLabel();
         if (auto sub = this->getChildByID(CREATE_NEW_SUBTITLE_ID)) {
             sub->removeFromParent();
         }
@@ -905,6 +1088,19 @@ class $modify(QuickUiLevelPage, LevelPage) {
         hintHolder->addChild(line2);
     }
 
+    void applyRobtopRealDemonVisuals(GJGameLevel* level) {
+        if (!level || !GlobalStudioManager::get().getRobtopRealDemonRatings()) return;
+        int realCode = GlobalStudioManager::getRobtopRealDemonCode(level->m_levelID.value());
+        if (realCode < 6) return;
+
+        if (m_difficultySprite) {
+            if (auto frame = GlobalStudioManager::getDifficultySpriteFrame(realCode, true)) {
+                m_difficultySprite->setDisplayFrame(frame);
+            }
+        }
+        applyDemonRatingLabel(realCode);
+    }
+
     void syncCustomMainLevelVisuals(GJGameLevel* level) {
         if (!level) return;
 
@@ -915,12 +1111,19 @@ class $modify(QuickUiLevelPage, LevelPage) {
             diffCode = GlobalStudioManager::extractDifficultyCode(level);
         }
 
-        // Sync difficulty face (including Demon sub-difficulties like Extreme Demon + Global overrides!)
+        // Sync difficulty face:
+        // - For rated Demons: default shows classic RobTop Demon face (like Clubstep/ToE2/Deadlocked);
+        //   when "Show Demon Text & Real Rating" is enabled, shows the real Demon tier face + "<Tier> Demon" text!
+        bool showRealDemon = GlobalStudioManager::get().getShowRealDemonRating();
         if (m_difficultySprite) {
-            std::string frameName = GlobalStudioManager::difficultyFrameForCode(diffCode);
-            if (auto frame = CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName.c_str())) {
+            if (auto frame = GlobalStudioManager::getDifficultySpriteFrame(diffCode, showRealDemon)) {
                 m_difficultySprite->setDisplayFrame(frame);
             }
+        }
+        if (diffCode >= 6 && diffCode <= 10 && showRealDemon) {
+            applyDemonRatingLabel(diffCode);
+        } else {
+            removeDemonRatingLabel();
         }
 
         // Sync level title
@@ -986,6 +1189,8 @@ class $modify(QuickUiLevelPage, LevelPage) {
         }
         if (level && level->getUserObject("quickui.quickui/custom-main-id")) {
             syncCustomMainLevelVisuals(level);
+        } else if (level) {
+            applyRobtopRealDemonVisuals(level);
         }
         GlobalStudioManager::get().applyToLevelPage(this);
         UiOverrideManager::get().applyOverridesForLevelPage(this);
@@ -993,7 +1198,7 @@ class $modify(QuickUiLevelPage, LevelPage) {
     }
 
     void updateDynamicPage(GJGameLevel* level) {
-        // 1. Clean up ONLY QuickUi edits and Create New tweaks from the previous level!
+        // 1. Clean up ONLY QuickUi edits, Create New tweaks, and Demon rating labels from the previous level!
         UiOverrideManager::get().cleanupRecycledLevelPage(this);
         restoreCreateNewTweaks();
 
@@ -1009,6 +1214,8 @@ class $modify(QuickUiLevelPage, LevelPage) {
         // 4. If this is a user-added Custom Main Level, sync its difficulty/name/stars/coins/%!
         if (level && level->getUserObject("quickui.quickui/custom-main-id")) {
             syncCustomMainLevelVisuals(level);
+        } else if (level) {
+            applyRobtopRealDemonVisuals(level);
         }
 
         // 5. Re-apply Level Pack overrides AND per-element Edit Mode overrides permanently!
@@ -1026,22 +1233,26 @@ class $modify(QuickUiLevelPage, LevelPage) {
             if (auto idObj = typeinfo_cast<CCString*>(m_level->getUserObject("quickui.quickui/custom-main-id"))) {
                 if (auto entryOpt = GlobalStudioManager::get().getCustomMainLevelById(idObj->m_sString)) {
                     auto const& entry = *entryOpt;
+                    int returnPage = GlobalStudioManager::get().getCustomMainLevelPageIndex(entry.id);
+
+                    // 1. If already cached/local with level data, launch PlayLayer IMMEDIATELY just like a RobTop main level!
                     if (auto realLvl = GlobalStudioManager::findRealLevelForCustomMain(entry)) {
                         if (!realLvl->m_levelString.empty()) {
-                            if (auto sc = PlayLayer::scene(realLvl, false)) {
-                                CCDirector::get()->replaceScene(CCTransitionFade::create(0.5f, sc));
-                                return;
-                            }
+                            launchCustomMainLevelNow(realLvl, returnPage);
+                            return;
                         }
                     }
-                    // Not downloaded yet: open LevelInfoLayer / search so user can download & play!
-                    SavedLevelEntry se;
-                    se.levelID = entry.levelID;
-                    se.name = entry.name;
-                    se.creator = entry.creator;
-                    se.stars = entry.stars;
-                    se.isLocal = entry.isLocal;
-                    CustomContentManager::openSavedLevel(se);
+
+                    // 2. Online level not downloaded yet: auto-download & launch straight into PlayLayer!
+                    if (!entry.isLocal && entry.levelID > 0) {
+                        CustomMainLevelLauncherPopup::create(entry, returnPage)->show();
+                        return;
+                    }
+
+                    Notification::create(
+                        fmt::format("Local level '{}' could not be found in My Levels.", entry.name),
+                        NotificationIcon::Warning
+                    )->show();
                     return;
                 }
             }

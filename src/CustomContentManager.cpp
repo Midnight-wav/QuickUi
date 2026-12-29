@@ -864,14 +864,10 @@ void CustomContentManager::finishLevelPickingAndReturn() {
             ++addedCount;
         }
 
-        // Compute the page index of the newly added level!
-        int officialVisible = 0;
-        for (int id = 1; id <= 22; ++id) {
-            if (!GlobalStudioManager::get().isMainLevelHidden(id)) ++officialVisible;
-        }
-        int totalCustom = static_cast<int>(GlobalStudioManager::get().getCustomMainLevels().size());
-        if (totalCustom > 0) {
-            GlobalStudioManager::get().setPendingMainLevelPage(officialVisible + totalCustom - 1);
+        // Jump straight to the newly added custom level (with a fresh blank Create New slot right after it!)
+        int lastIdx = GlobalStudioManager::get().getLastCustomMainLevelPageIndex();
+        if (lastIdx >= 0) {
+            GlobalStudioManager::get().setPendingMainLevelPage(lastIdx);
         }
 
         m_levelPicker.active = false;

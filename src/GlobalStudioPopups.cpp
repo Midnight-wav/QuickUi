@@ -1668,46 +1668,95 @@ void GlobalStudioPopup::buildLevelsTab() {
     addLvlBtn->setPosition({ 382.f, m_size.height - 76.f });
     topMenu->addChild(addLvlBtn);
 
-    // Quick bar: Create New Slot toggle + Hide All Vanilla + Show All Vanilla
-    auto slotTog = CCMenuItemExt::createTogglerWithStandardSprites(0.55f, [this](CCMenuItemToggler* t) {
+    // Quick bar Row 1: Create New Slot toggle + Hide All RobTop + Show All RobTop
+    auto slotTog = CCMenuItemExt::createTogglerWithStandardSprites(0.50f, [this](CCMenuItemToggler* t) {
         GlobalStudioManager::get().setShowCreateNewSlot(!t->isToggled());
         Notification::create("Updated Main Levels slot! Re-open Play menu to apply.", NotificationIcon::Success)->show();
     });
     slotTog->toggle(GlobalStudioManager::get().getShowCreateNewSlot());
-    slotTog->setPosition({ 34.f, m_size.height - 103.f });
+    slotTog->setPosition({ 32.f, m_size.height - 100.f });
     topMenu->addChild(slotTog);
 
     auto slotLbl = CCLabelBMFont::create("Create New Slot", "bigFont.fnt");
-    slotLbl->setScale(0.32f);
+    slotLbl->setScale(0.30f);
     slotLbl->setAnchorPoint({ 0.f, 0.5f });
-    slotLbl->setPosition({ 48.f, m_size.height - 103.f });
+    slotLbl->setPosition({ 45.f, m_size.height - 100.f });
     m_bodyHost->addChild(slotLbl, 2);
 
     auto hideAllSpr = ButtonSprite::create("Hide All RobTop", "goldFont.fnt", "GJ_button_06.png", 0.62f);
-    hideAllSpr->setScale(0.46f);
+    hideAllSpr->setScale(0.45f);
     auto hideAllBtn = CCMenuItemExt::createSpriteExtra(hideAllSpr, [this](CCMenuItemSpriteExtra*) {
         GlobalStudioManager::get().setAllOfficialMainLevelsHidden(true);
         Notification::create("Hidden all official RobTop main levels!", NotificationIcon::Success)->show();
         this->rebuildBody();
     });
-    hideAllBtn->setPosition({ 248.f, m_size.height - 103.f });
+    hideAllBtn->setPosition({ 254.f, m_size.height - 100.f });
     topMenu->addChild(hideAllBtn);
 
     auto showAllSpr = ButtonSprite::create("Show All RobTop", "goldFont.fnt", "GJ_button_01.png", 0.62f);
-    showAllSpr->setScale(0.46f);
+    showAllSpr->setScale(0.45f);
     auto showAllBtn = CCMenuItemExt::createSpriteExtra(showAllSpr, [this](CCMenuItemSpriteExtra*) {
         GlobalStudioManager::get().setAllOfficialMainLevelsHidden(false);
         Notification::create("Restored all official RobTop main levels!", NotificationIcon::Success)->show();
         this->rebuildBody();
     });
-    showAllBtn->setPosition({ 372.f, m_size.height - 103.f });
+    showAllBtn->setPosition({ 376.f, m_size.height - 100.f });
     topMenu->addChild(showAllBtn);
 
-    auto boxBg = makeDarkBox({ 434.f, 172.f }, 110);
-    boxBg->setPosition({ m_size.width / 2.f, 101.f });
+    // Quick bar Row 2: Demon Rating Options (Custom Demons + RobTop Real Demons!)
+    auto realDemTog = CCMenuItemExt::createTogglerWithStandardSprites(0.50f, [this](CCMenuItemToggler* t) {
+        bool next = !t->isToggled();
+        GlobalStudioManager::get().setShowRealDemonRating(next);
+        Notification::create(
+            next ? "Custom demons now show real Demon face & rating text!"
+                 : "Custom demons now use classic RobTop Demon face!",
+            NotificationIcon::Success
+        )->show();
+    });
+    realDemTog->toggle(GlobalStudioManager::get().getShowRealDemonRating());
+    realDemTog->setPosition({ 32.f, m_size.height - 124.f });
+    topMenu->addChild(realDemTog);
+
+    auto realDemLbl = CCLabelBMFont::create("Demon Text & Real Rating", "bigFont.fnt");
+    realDemLbl->setScale(0.28f);
+    realDemLbl->setColor({ 255, 200, 210 });
+    realDemLbl->setAnchorPoint({ 0.f, 0.5f });
+    realDemLbl->setPosition({ 45.f, m_size.height - 124.f });
+    m_bodyHost->addChild(realDemLbl, 2);
+
+    auto robDemTog = CCMenuItemExt::createTogglerWithStandardSprites(0.50f, [this](CCMenuItemToggler* t) {
+        bool next = !t->isToggled();
+        GlobalStudioManager::get().setRobtopRealDemonRatings(next);
+        Notification::create(
+            next ? "Clubstep & ToE 2 = Easy Demon, Deadlocked = Medium Demon!"
+                 : "RobTop Demons restored to classic Demon face!",
+            NotificationIcon::Success
+        )->show();
+        this->rebuildBody();
+    });
+    robDemTog->toggle(GlobalStudioManager::get().getRobtopRealDemonRatings());
+    robDemTog->setPosition({ 238.f, m_size.height - 124.f });
+    topMenu->addChild(robDemTog);
+
+    auto robDemLbl = CCLabelBMFont::create("RobTop Real Demons", "bigFont.fnt");
+    robDemLbl->setScale(0.28f);
+    robDemLbl->setColor({ 215, 195, 255 });
+    robDemLbl->setAnchorPoint({ 0.f, 0.5f });
+    robDemLbl->setPosition({ 251.f, m_size.height - 121.f });
+    m_bodyHost->addChild(robDemLbl, 2);
+
+    auto robDemSub = CCLabelBMFont::create("(Clubstep/ToE2=Easy, Deadlocked=Med)", "chatFont.fnt");
+    robDemSub->setScale(0.42f);
+    robDemSub->setColor({ 180, 215, 245 });
+    robDemSub->setAnchorPoint({ 0.f, 0.5f });
+    robDemSub->setPosition({ 251.f, m_size.height - 131.f });
+    m_bodyHost->addChild(robDemSub, 2);
+
+    auto boxBg = makeDarkBox({ 434.f, 146.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 89.f });
     m_bodyHost->addChild(boxBg, 1);
 
-    auto scroll = createSmoothScroll({ 422.f, 162.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+    auto scroll = createSmoothScroll({ 422.f, 136.f }, { 20.f, 21.f }, m_bodyHost, 3, true);
     float innerW = scroll->getContentSize().width;
 
     auto const& customMains = GlobalStudioManager::get().getCustomMainLevels();
@@ -1715,7 +1764,7 @@ void GlobalStudioPopup::buildLevelsTab() {
     // Rows: Custom Main Levels + 22 Official Levels + The Tower (-2) + Coming Soon (-1)
     size_t totalRows = customMains.size() + official.size() + 2;
     float rowH = 34.f;
-    float totalH = std::max(162.f, static_cast<float>(totalRows) * rowH + 8.f);
+    float totalH = std::max(136.f, static_cast<float>(totalRows) * rowH + 8.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto menu = ScrollFriendlyMenu::create();
@@ -1735,11 +1784,12 @@ void GlobalStudioPopup::buildLevelsTab() {
         rowBg->setPosition({ innerW / 2.f, y });
         scroll->m_contentLayer->addChild(rowBg, -1);
 
-        std::string diffFrame = GlobalStudioManager::difficultyFrameForCode(cm.difficulty);
-        if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
-            limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
-            face->setPosition({ 22.f, y });
-            scroll->m_contentLayer->addChild(face, 2);
+        if (auto frame = GlobalStudioManager::getDifficultySpriteFrame(cm.difficulty, true)) {
+            if (auto face = CCSprite::createWithSpriteFrame(frame)) {
+                limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
+                face->setPosition({ 22.f, y });
+                scroll->m_contentLayer->addChild(face, 2);
+            }
         }
 
         auto nameLbl = CCLabelBMFont::create(fmt::format("[Custom] {}", cm.name).c_str(), "bigFont.fnt");
@@ -1788,6 +1838,7 @@ void GlobalStudioPopup::buildLevelsTab() {
     }
 
     // 2. Official Main Levels (1..22) + The Tower (-2) + Coming Soon (-1) with Show/Hide toggle!
+    bool useRobtopRealDemons = GlobalStudioManager::get().getRobtopRealDemonRatings();
     auto addOfficialHideRow = [&](int lvlId, std::string const& name, std::string const& diffFrame) {
         float y = totalH - (static_cast<float>(rowIdx++) + 0.5f) * rowH - 4.f;
         bool hidden = GlobalStudioManager::get().isMainLevelHidden(lvlId);
@@ -1797,19 +1848,31 @@ void GlobalStudioPopup::buildLevelsTab() {
         rowBg->setPosition({ innerW / 2.f, y });
         scroll->m_contentLayer->addChild(rowBg, -1);
 
-        if (!diffFrame.empty()) {
-            if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
-                limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
-                face->setOpacity(hidden ? 110 : 255);
-                face->setPosition({ 22.f, y });
-                scroll->m_contentLayer->addChild(face, 2);
+        CCSprite* face = nullptr;
+        int realRobDemon = useRobtopRealDemons ? GlobalStudioManager::getRobtopRealDemonCode(lvlId) : 0;
+        if (realRobDemon >= 6) {
+            if (auto fr = GlobalStudioManager::getDifficultySpriteFrame(realRobDemon, true)) {
+                face = CCSprite::createWithSpriteFrame(fr);
             }
         }
+        if (!face && !diffFrame.empty()) {
+            face = CCSprite::createWithSpriteFrameName(diffFrame.c_str());
+        }
+        if (face) {
+            limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
+            face->setOpacity(hidden ? 110 : 255);
+            face->setPosition({ 22.f, y });
+            scroll->m_contentLayer->addChild(face, 2);
+        }
 
-        auto nameLbl = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
+        std::string dispName = name;
+        if (realRobDemon >= 6) {
+            dispName = fmt::format("{} ({})", name, GlobalStudioManager::demonRatingTextForCode(realRobDemon));
+        }
+        auto nameLbl = CCLabelBMFont::create(dispName.c_str(), "bigFont.fnt");
         nameLbl->setAnchorPoint({ 0.f, 0.5f });
         nameLbl->setColor(hidden ? ccColor3B{ 255, 160, 160 } : ccColor3B{ 255, 255, 255 });
-        nameLbl->limitLabelWidth(230.f, 0.36f, 0.14f);
+        nameLbl->limitLabelWidth(245.f, 0.34f, 0.13f);
         nameLbl->setPosition({ 40.f, y });
         scroll->m_contentLayer->addChild(nameLbl, 2);
 
@@ -2260,11 +2323,12 @@ void AddMainLevelPopup::rebuildList() {
         scroll->m_contentLayer->addChild(rowBg, -1);
 
         int diffCode = GlobalStudioManager::extractDifficultyCode(lv);
-        std::string diffFrame = GlobalStudioManager::difficultyFrameForCode(diffCode);
-        if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
-            limitNodeSize(face, { 24.f, 24.f }, 1.f, 0.1f);
-            face->setPosition({ 22.f, y });
-            scroll->m_contentLayer->addChild(face, 2);
+        if (auto fr = GlobalStudioManager::getDifficultySpriteFrame(diffCode, true)) {
+            if (auto face = CCSprite::createWithSpriteFrame(fr)) {
+                limitNodeSize(face, { 24.f, 24.f }, 1.f, 0.1f);
+                face->setPosition({ 22.f, y });
+                scroll->m_contentLayer->addChild(face, 2);
+            }
         }
 
         std::string lvName = lv->m_levelName.empty() ? "Unnamed" : std::string(lv->m_levelName);
@@ -2288,18 +2352,16 @@ void AddMainLevelPopup::rebuildList() {
         addSpr->setScale(0.56f);
         auto addBtn = CCMenuItemExt::createSpriteExtra(addSpr, [this, lv](CCMenuItemSpriteExtra*) {
             auto entry = GlobalStudioManager::makeCustomMainFromGameLevel(lv);
-            GlobalStudioManager::get().addCustomMainLevel(entry);
+            auto savedEntry = GlobalStudioManager::get().addCustomMainLevel(entry);
 
-            // Compute target page index for this newly added custom main level!
-            int officialVisible = 0;
-            for (int id = 1; id <= 22; ++id) {
-                if (!GlobalStudioManager::get().isMainLevelHidden(id)) ++officialVisible;
+            // Land directly on the newly added custom level (with a fresh blank Create New slot right after it!)
+            int idx = GlobalStudioManager::get().getCustomMainLevelPageIndex(savedEntry.id);
+            if (idx >= 0) {
+                GlobalStudioManager::get().setPendingMainLevelPage(idx);
             }
-            int idx = officialVisible + static_cast<int>(GlobalStudioManager::get().getCustomMainLevels().size()) - 1;
-            GlobalStudioManager::get().setPendingMainLevelPage(std::max(0, idx));
 
             Notification::create(
-                fmt::format("Added '{}' to Main Levels!", entry.name),
+                fmt::format("Added '{}' to Main Levels!", savedEntry.name),
                 NotificationIcon::Success
             )->show();
 

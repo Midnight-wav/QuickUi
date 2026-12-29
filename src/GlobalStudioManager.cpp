@@ -7,6 +7,7 @@
 #include "third_party/stb_image_write.h"
 
 #include <Geode/binding/FMODAudioEngine.hpp>
+#include <Geode/binding/GJDifficultySprite.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/GJGroundLayer.hpp>
 #include <Geode/binding/GJRobotSprite.hpp>
@@ -527,6 +528,8 @@ matjson::Value GlobalStudioManager::toJson() const {
     // 6. Custom Main Levels & Hidden Official Levels
     matjson::Value mainObj = matjson::Value::object();
     mainObj["showCreateNewSlot"] = m_showCreateNewSlot;
+    mainObj["showRealDemonRating"] = m_showRealDemonRating;
+    mainObj["robtopRealDemonRatings"] = m_robtopRealDemonRatings;
     matjson::Value hidArr = matjson::Value::array();
     for (int id : m_hiddenMainLevels) {
         hidArr.push(id);
@@ -570,6 +573,8 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
     m_hiddenMainLevels.clear();
     m_customMainLevels.clear();
     m_showCreateNewSlot = true;
+    m_showRealDemonRating = false;
+    m_robtopRealDemonRatings = false;
 
     if (!root.isObject()) return;
 
@@ -673,6 +678,12 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
         if (ml.contains("showCreateNewSlot")) {
             m_showCreateNewSlot = ml["showCreateNewSlot"].asBool().unwrapOr(true);
         }
+        if (ml.contains("showRealDemonRating")) {
+            m_showRealDemonRating = ml["showRealDemonRating"].asBool().unwrapOr(false);
+        }
+        if (ml.contains("robtopRealDemonRatings")) {
+            m_robtopRealDemonRatings = ml["robtopRealDemonRatings"].asBool().unwrapOr(false);
+        }
         if (ml.contains("hiddenOfficial") && ml["hiddenOfficial"].isArray()) {
             for (auto const& v : ml["hiddenOfficial"]) {
                 int id = static_cast<int>(v.asInt().unwrapOr(0));
@@ -728,6 +739,8 @@ void GlobalStudioManager::resetAll() {
     m_hiddenMainLevels.clear();
     m_customMainLevels.clear();
     m_showCreateNewSlot = true;
+    m_showRealDemonRating = false;
+    m_robtopRealDemonRatings = false;
     save();
 }
 
@@ -753,11 +766,11 @@ std::vector<GlobalSpritePreset> const& GlobalStudioManager::getSpritePresets() {
         { "difficulty_03_btn_001.png", "Hard Face", "difficulty", { "difficulty_03_btn2_001.png", "diffIcon_03_btn_001.png" } },
         { "difficulty_04_btn_001.png", "Harder Face", "difficulty", { "difficulty_04_btn2_001.png", "diffIcon_04_btn_001.png" } },
         { "difficulty_05_btn_001.png", "Insane Face", "difficulty", { "difficulty_05_btn2_001.png", "diffIcon_05_btn_001.png" } },
-        { "difficulty_07_btn_001.png", "Easy Demon", "difficulty", { "difficulty_07_btn2_001.png", "diffIcon_07_btn_001.png" } },
-        { "difficulty_08_btn_001.png", "Medium Demon", "difficulty", { "difficulty_08_btn2_001.png", "diffIcon_08_btn_001.png" } },
+        { "difficulty_07_btn2_001.png", "Easy Demon", "difficulty", { "difficulty_07_btn_001.png", "diffIcon_07_btn_001.png" } },
+        { "difficulty_08_btn2_001.png", "Medium Demon", "difficulty", { "difficulty_08_btn_001.png", "diffIcon_08_btn_001.png" } },
         { "difficulty_06_btn_001.png", "Hard Demon", "difficulty", { "difficulty_06_btn2_001.png", "diffIcon_06_btn_001.png" } },
-        { "difficulty_09_btn_001.png", "Insane Demon", "difficulty", { "difficulty_09_btn2_001.png", "diffIcon_09_btn_001.png" } },
-        { "difficulty_10_btn_001.png", "Extreme Demon", "difficulty", { "difficulty_10_btn2_001.png", "diffIcon_10_btn_001.png" } },
+        { "difficulty_09_btn2_001.png", "Insane Demon", "difficulty", { "difficulty_09_btn_001.png", "diffIcon_09_btn_001.png" } },
+        { "difficulty_10_btn2_001.png", "Extreme Demon", "difficulty", { "difficulty_10_btn_001.png", "diffIcon_10_btn_001.png" } },
 
         // Currencies & GD Icons
         { "GJ_coinsIcon_001.png", "Secret Coin", "currency", { "secretCoinUI_001.png", "secretCoin_01_001.png" } },
@@ -1749,6 +1762,16 @@ void GlobalStudioManager::setShowCreateNewSlot(bool show) {
     save();
 }
 
+void GlobalStudioManager::setShowRealDemonRating(bool show) {
+    m_showRealDemonRating = show;
+    save();
+}
+
+void GlobalStudioManager::setRobtopRealDemonRatings(bool enabled) {
+    m_robtopRealDemonRatings = enabled;
+    save();
+}
+
 std::optional<CustomMainLevelEntry> GlobalStudioManager::getCustomMainLevelById(std::string const& id) const {
     for (auto const& e : m_customMainLevels) {
         if (e.id == id) return e;
@@ -1802,6 +1825,63 @@ void GlobalStudioManager::moveCustomMainLevel(std::string const& id, int delta) 
     }
 }
 
+void GlobalStudioManager::syncStatsFromPlayedLevel(GJGameLevel* level) {
+    if (!level) return;
+    int lvlId = level->m_levelID.value();
+    std::string lvlName = std::string(level->m_levelName);
+    bool isLocal = (level->m_levelType == GJLevelType::Editor || lvlId <= 0);
+    bool changed = false;
+
+    for (auto& e : m_customMainLevels) {
+        bool match = false;
+        if (!isLocal && !e.isLocal && lvlId > 0 && e.levelID == lvlId) {
+            match = true;
+        } else if (isLocal && e.isLocal && !lvlName.empty() && e.name == lvlName) {
+            match = true;
+        }
+        if (!match) continue;
+
+        if (!lvlName.empty()) e.name = lvlName;
+        if (!level->m_creatorName.empty()) e.creator = std::string(level->m_creatorName);
+        int liveDiff = extractDifficultyCode(level);
+        if (liveDiff != 0) e.difficulty = liveDiff;
+        if (level->m_stars.value() > 0) e.stars = level->m_stars.value();
+        if (level->m_coins > 0) e.coins = std::clamp(level->m_coins, 0, 3);
+        e.normalPercent = std::max(e.normalPercent, std::clamp(level->m_normalPercent.value(), 0, 100));
+        e.practicePercent = std::max(e.practicePercent, std::clamp(level->m_practicePercent, 0, 100));
+        e.bgColor = defaultColorForDifficulty(e.difficulty);
+        changed = true;
+    }
+
+    if (changed) {
+        save();
+    }
+}
+
+int GlobalStudioManager::getCustomMainLevelStartPageIndex() const {
+    int idx = 0;
+    for (int id = 1; id <= 22; ++id) {
+        if (!isMainLevelHidden(id)) ++idx;
+    }
+    if (!isMainLevelHidden(-2)) ++idx; // The Tower comes before custom main levels!
+    return idx;
+}
+
+int GlobalStudioManager::getCustomMainLevelPageIndex(std::string const& id) const {
+    int start = getCustomMainLevelStartPageIndex();
+    for (size_t i = 0; i < m_customMainLevels.size(); ++i) {
+        if (m_customMainLevels[i].id == id) {
+            return start + static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+int GlobalStudioManager::getLastCustomMainLevelPageIndex() const {
+    if (m_customMainLevels.empty()) return -1;
+    return getCustomMainLevelStartPageIndex() + static_cast<int>(m_customMainLevels.size()) - 1;
+}
+
 int GlobalStudioManager::extractDifficultyCode(GJGameLevel* level) {
     if (!level) return 0;
     if (level->m_autoLevel) return -1;
@@ -1814,6 +1894,8 @@ int GlobalStudioManager::extractDifficultyCode(GJGameLevel* level) {
             default: return 6; // Hard Demon
         }
     }
+    int raw = static_cast<int>(level->m_difficulty);
+    if (raw >= 6 && raw <= 10) return raw;
     if (level->m_ratings > 0) {
         int avg = level->m_ratingsSum / level->m_ratings;
         if (avg <= 10) return 1;
@@ -1822,9 +1904,17 @@ int GlobalStudioManager::extractDifficultyCode(GJGameLevel* level) {
         if (avg <= 40) return 4;
         return 5;
     }
-    int raw = static_cast<int>(level->m_difficulty);
-    if (raw >= 1 && raw <= 10) return raw;
+    if (raw >= 1 && raw <= 5) return raw;
     return 0;
+}
+
+int GlobalStudioManager::getRobtopRealDemonCode(int officialLevelID) {
+    switch (officialLevelID) {
+        case 14: return 7; // Clubstep -> Easy Demon
+        case 18: return 7; // Theory of Everything 2 -> Easy Demon
+        case 20: return 8; // Deadlocked -> Medium Demon
+        default: return 0;
+    }
 }
 
 std::string GlobalStudioManager::difficultyFrameForCode(int diffCode) {
@@ -1836,11 +1926,60 @@ std::string GlobalStudioManager::difficultyFrameForCode(int diffCode) {
         case 4:  return "difficulty_04_btn_001.png";
         case 5:  return "difficulty_05_btn_001.png";
         case 6:  return "difficulty_06_btn_001.png";
-        case 7:  return "difficulty_07_btn_001.png";
-        case 8:  return "difficulty_08_btn_001.png";
-        case 9:  return "difficulty_09_btn_001.png";
-        case 10: return "difficulty_10_btn_001.png";
+        case 7:  return "difficulty_07_btn2_001.png";
+        case 8:  return "difficulty_08_btn2_001.png";
+        case 9:  return "difficulty_09_btn2_001.png";
+        case 10: return "difficulty_10_btn2_001.png";
         default: return "difficulty_00_btn_001.png";
+    }
+}
+
+CCSpriteFrame* GlobalStudioManager::getDifficultySpriteFrame(int diffCode, bool useRealDemonFace) {
+    auto cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    if (!cache) return nullptr;
+
+    auto tryFrame = [&](std::string const& name) -> CCSpriteFrame* {
+        if (name.empty()) return nullptr;
+        return cache->spriteFrameByName(name.c_str());
+    };
+
+    if (diffCode >= 6 && diffCode <= 10) {
+        if (!useRealDemonFace) {
+            // Classic RobTop main-level Demon face (identical to Clubstep / ToE 2 / Deadlocked)
+            if (auto f = tryFrame("difficulty_06_btn_001.png")) return f;
+        } else {
+            // Real Demon tier face (Easy / Medium / Hard / Insane / Extreme Demon)
+            if (auto f = tryFrame(GJDifficultySprite::getDifficultyFrame(diffCode, GJDifficultyName::Short))) return f;
+            if (auto f = tryFrame(GJDifficultySprite::getDifficultyFrame(diffCode, GJDifficultyName::Long))) return f;
+            if (auto f = tryFrame(fmt::format("difficulty_{:02d}_btn2_001.png", diffCode))) return f;
+            if (auto f = tryFrame(fmt::format("difficulty_{:02d}_btn_001.png", diffCode))) return f;
+            if (auto f = tryFrame("difficulty_06_btn_001.png")) return f;
+        }
+    }
+
+    if (auto f = tryFrame(difficultyFrameForCode(diffCode))) return f;
+    return tryFrame("difficulty_00_btn_001.png");
+}
+
+std::string GlobalStudioManager::demonRatingTextForCode(int diffCode) {
+    switch (diffCode) {
+        case 7:  return "Easy Demon";
+        case 8:  return "Medium Demon";
+        case 6:  return "Hard Demon";
+        case 9:  return "Insane Demon";
+        case 10: return "Extreme Demon";
+        default: return "";
+    }
+}
+
+ccColor3B GlobalStudioManager::demonRatingColorForCode(int diffCode) {
+    switch (diffCode) {
+        case 7:  return { 205, 175, 255 }; // Easy Demon (Violet)
+        case 8:  return { 255, 175, 235 }; // Medium Demon (Magenta)
+        case 6:  return { 255, 150, 150 }; // Hard Demon (Red-Pink)
+        case 9:  return { 255, 120, 145 }; // Insane Demon (Crimson)
+        case 10: return { 255, 90, 90 };   // Extreme Demon (Bright Red)
+        default: return { 255, 255, 255 };
     }
 }
 
@@ -1972,14 +2111,7 @@ CCArray* GlobalStudioManager::buildMainLevelsDynamicArray() const {
         }
     }
 
-    // 2. User-added Custom Main Levels!
-    for (auto const& entry : m_customMainLevels) {
-        if (auto dispLvl = buildDisplayLevelForCustomMain(entry)) {
-            arr->addObject(dispLvl);
-        }
-    }
-
-    // 3. The Tower (-2) if not hidden
+    // 2. The Tower (-2) if not hidden
     if (!isMainLevelHidden(-2)) {
         auto tower = GJGameLevel::create();
         tower->m_levelID = -2;
@@ -1987,7 +2119,14 @@ CCArray* GlobalStudioManager::buildMainLevelsDynamicArray() const {
         arr->addObject(tower);
     }
 
-    // 4. "+ Create New" extra empty slot (when enabled, OR as safety fallback if list would be empty!)
+    // 3. User-added Custom Main Levels (placed right where "Create New" was!)
+    for (auto const& entry : m_customMainLevels) {
+        if (auto dispLvl = buildDisplayLevelForCustomMain(entry)) {
+            arr->addObject(dispLvl);
+        }
+    }
+
+    // 4. "+ Create New" blank slot ALWAYS appears right after the latest custom level so you can add more!
     if (m_showCreateNewSlot || arr->count() == 0) {
         if (auto placeholder = buildCreateNewPlaceholderLevel()) {
             arr->addObject(placeholder);
@@ -2008,6 +2147,12 @@ CCArray* GlobalStudioManager::buildMainLevelsDynamicArray() const {
 int GlobalStudioManager::consumePendingMainLevelPage() {
     int p = m_pendingMainLevelPage;
     m_pendingMainLevelPage = -1;
+    return p;
+}
+
+int GlobalStudioManager::consumeReturnMainLevelPage() {
+    int p = m_returnMainLevelPage;
+    m_returnMainLevelPage = -1;
     return p;
 }
 
