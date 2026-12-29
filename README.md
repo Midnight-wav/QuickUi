@@ -26,7 +26,7 @@ A **Geode** mod for **Geometry Dash (2.2091)** that lets you quickly customize a
 ## Installation
 
 1. Install **Geode v6.2.0+** for Geometry Dash **2.2091**.
-2. Download `quickui.quickui.geode` from the [Releases](https://github.com/Midnight-wav/QuickUi/releases) page.
+2. Download [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (also available in [`dist/`](dist/)).
 3. Place it in your `geode/mods/` folder (or use Geode's in-game **Install from File** option).
 4. Restart Geometry Dash.
 

@@ -1,5 +1,5 @@
 build/
 build-*/
-dist/
 *.geode
+!dist/quickui.quickui.geode
 .DS_Store
