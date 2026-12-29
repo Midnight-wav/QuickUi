@@ -21,6 +21,7 @@
 #include <Geode/modify/LevelBrowserLayer.hpp>
 #include <Geode/modify/LevelCell.hpp>
 #include <Geode/modify/LevelInfoLayer.hpp>
+#include <Geode/modify/LevelPage.hpp>
 #include <Geode/modify/LevelSearchLayer.hpp>
 #include <Geode/modify/LevelSelectLayer.hpp>
 #include <Geode/modify/LoadingLayer.hpp>
@@ -414,6 +415,9 @@ class $modify(QuickUiMenuGameLayer, MenuGameLayer) {
 class $modify(QuickUiLevelCell, LevelCell) {
     void loadFromLevel(GJGameLevel* level) {
         LevelCell::loadFromLevel(level);
+        if (level) {
+            GlobalStudioManager::get().applyToLevelCell(this);
+        }
 
         if (!level || !CustomContentManager::get().getLevelPicker().active) return;
         if (!m_mainLayer) return;
@@ -524,8 +528,13 @@ class $modify(QuickUiLevelInfoLayer, LevelInfoLayer) {
     static void onModify(auto& self) { (void)self.setHookPriority("LevelInfoLayer::init", -100); }
     bool init(GJGameLevel* level, bool challenge) {
         if (!LevelInfoLayer::init(level, challenge)) return false;
+        GlobalStudioManager::get().applyToLevelInfoLayer(this);
         attachQuickUiToContainer(this, "LevelInfoLayer");
         return true;
+    }
+    void updateLabelValues() {
+        LevelInfoLayer::updateLabelValues();
+        GlobalStudioManager::get().applyToLevelInfoLayer(this);
     }
 };
 
@@ -666,16 +675,39 @@ class $modify(QuickUiLabelBMFont, CCLabelBMFont) {
         CCTextAlignment alignment,
         CCPoint imageOffset
     ) {
+        std::string mappedText;
+        char const* finalStr = str;
+        if (str && !GlobalStudioManager::isTextHookBypassed()) {
+            mappedText = GlobalStudioManager::get().resolveHookText(str);
+            if (!mappedText.empty()) {
+                finalStr = mappedText.c_str();
+            }
+        }
+
         if (fntFile && !GlobalStudioManager::isFontHookBypassed()) {
-            std::string mapped = GlobalStudioManager::get().resolveHookFont(fntFile);
-            if (!mapped.empty()) {
-                GlobalStudioManager::FontHookBypassGuard guard;
-                if (CCLabelBMFont::initWithString(str, mapped.c_str(), width, alignment, imageOffset)) {
+            std::string mappedFont = GlobalStudioManager::get().resolveHookFont(fntFile);
+            if (!mappedFont.empty()) {
+                GlobalStudioManager::FontHookBypassGuard fontGuard;
+                GlobalStudioManager::TextHookBypassGuard textGuard;
+                if (CCLabelBMFont::initWithString(finalStr, mappedFont.c_str(), width, alignment, imageOffset)) {
                     return true;
                 }
             }
         }
-        return CCLabelBMFont::initWithString(str, fntFile, width, alignment, imageOffset);
+        GlobalStudioManager::TextHookBypassGuard textGuard;
+        return CCLabelBMFont::initWithString(finalStr, fntFile, width, alignment, imageOffset);
+    }
+
+    void setString(char const* newString, bool needUpdateLabel) {
+        if (newString && !GlobalStudioManager::isTextHookBypassed()) {
+            std::string mapped = GlobalStudioManager::get().resolveHookText(newString);
+            if (!mapped.empty()) {
+                GlobalStudioManager::TextHookBypassGuard guard;
+                CCLabelBMFont::setString(mapped.c_str(), needUpdateLabel);
+                return;
+            }
+        }
+        CCLabelBMFont::setString(newString, needUpdateLabel);
     }
 
     void setFntFile(char const* fntFile) {
@@ -688,6 +720,19 @@ class $modify(QuickUiLabelBMFont, CCLabelBMFont) {
             }
         }
         CCLabelBMFont::setFntFile(fntFile);
+    }
+};
+
+class $modify(QuickUiLevelPage, LevelPage) {
+    bool init(GJGameLevel* level) {
+        if (!LevelPage::init(level)) return false;
+        GlobalStudioManager::get().applyToLevelPage(this);
+        return true;
+    }
+
+    void updateDynamicPage(GJGameLevel* level) {
+        LevelPage::updateDynamicPage(level);
+        GlobalStudioManager::get().applyToLevelPage(this);
     }
 };
 

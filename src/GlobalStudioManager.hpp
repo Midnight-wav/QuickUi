@@ -63,6 +63,10 @@ struct PlayerIconOverride {
 
 struct LevelCustomConfig {
     std::string displayName;
+    std::string customLevelName;
+    bool hideCoins = false;
+    std::string customNormalPct;
+    std::string customPracticePct;
     bool hideGround = false;
     bool hideBackground = false;
     bool useBgTint = false;
@@ -79,7 +83,8 @@ struct LevelCustomConfig {
     std::unordered_map<std::string, PlayerIconOverride> iconOverrides;
 
     bool isActive() const {
-        if (hideGround || hideBackground || useBgTint || !customBgImage.empty()
+        if (!customLevelName.empty() || hideCoins || !customNormalPct.empty() || !customPracticePct.empty()
+            || hideGround || hideBackground || useBgTint || !customBgImage.empty()
             || useGroundTint || !customGroundImage.empty() || !customMusicPath.empty()) {
             return true;
         }
@@ -208,6 +213,29 @@ public:
     void applyToPlayLayer(PlayLayer* pl);
     void applyToPlayerObject(PlayerObject* player, PlayLayer* pl);
 
+    // Applied by LevelPage, LevelInfoLayer & LevelCell hooks (rename levels, hide coins, custom %)
+    void applyToLevelPage(LevelPage* page);
+    void applyToLevelInfoLayer(LevelInfoLayer* layer);
+    void applyToLevelCell(LevelCell* cell);
+
+    // ------------------------------------------------------------------------
+    // 5. Global Text Replacer (Rename ANY text anywhere in Geometry Dash!)
+    // ------------------------------------------------------------------------
+    std::unordered_map<std::string, std::string> const& getTextReplacements() const {
+        return m_textReplacements;
+    }
+    void setTextReplacement(std::string const& findText, std::string const& replaceWith);
+    void removeTextReplacement(std::string const& findText);
+    // Returns mapped string if matched (exact case-insensitive), or empty string if unchanged
+    std::string resolveHookText(char const* originalText) const;
+
+    static bool isTextHookBypassed();
+    struct TextHookBypassGuard {
+        bool prev;
+        TextHookBypassGuard();
+        ~TextHookBypassGuard();
+    };
+
     // Serialization helpers for PackSyncManager (compact JSON for GD Account Sync)
     matjson::Value toJson() const;
     void fromJson(matjson::Value const& root);
@@ -226,6 +254,7 @@ private:
 
     std::unordered_map<std::string, AudioOverride> m_audioOverrides;
     std::unordered_map<std::string, LevelCustomConfig> m_levelConfigs;
+    std::unordered_map<std::string, std::string> m_textReplacements;
 
     bool m_loaded = false;
 };

@@ -467,7 +467,7 @@ void QuickUiOverlay::onOpenLevelStudio(CCObject*) {
     }
 
     // Fallback: open Global Studio directly on the Levels tab!
-    GlobalStudioPopup::create(3)->show();
+    GlobalStudioPopup::create(4)->show();
 }
 
 void QuickUiOverlay::onResetAll(CCObject*) {

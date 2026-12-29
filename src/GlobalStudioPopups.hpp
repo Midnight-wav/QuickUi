@@ -84,18 +84,21 @@ protected:
     void rebuildBody();
     void buildIconsTab();
     void buildFontsTab();
+    void buildTextTab();
     void buildAudioTab();
     void buildLevelsTab();
     void buildSaveSyncTab();
 
     void notifyChanged();
 
-    int m_tab = 0;         // 0=Icons, 1=Fonts, 2=Audio, 3=Levels, 4=Save&Sync
+    int m_tab = 0;         // 0=Icons, 1=Fonts, 2=Text, 3=Audio, 4=Levels, 5=Save&Sync
     int m_iconCat = 0;     // 0=difficulty, 1=currency, 2=gameplay
     int m_fontSlot = 0;    // 0=main, 1=gold, 2=chat
     std::string m_customFrameInput;
     std::string m_levelIdInput;
     std::string m_profileNameInput;
+    std::string m_textFindInput;
+    std::string m_textReplaceInput;
 
     geode::Function<void()> m_onGlobalChanged;
 

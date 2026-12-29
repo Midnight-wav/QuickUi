@@ -2,6 +2,12 @@
 
 The ultimate in-game **Geometry Dash UI, Menu & Custom Texture Pack Studio** for **Geode (v6.2.0+ / GD 2.2091)**! Customize almost every screen in the game, edit any logo or text, replace difficulty faces/coins/sprites globally, upload custom `.ttf`/`.otf` fonts and `.mp3`/Jukebox music, build per-level texture packs, and save/sync your entire setup across devices—all right inside Geometry Dash.
 
+## What's New in v3.1.0
+
+- **Edit ANY Text in the Game (`Global -> Text` tab)**: Replace **any** label text globally—rename **Bloodbath**, **Stereo Madness**, or any RobTop/online level, change **Normal Mode** and **Practice Mode** labels, change **100%** percentages, or rewrite anything else anywhere in Geometry Dash!
+- **Full `LevelSelectLayer` Edit Mode Support**: Tap the paintbrush on the official level select screen to get rainbow edit buttons directly on the **Difficulty Face**, **Level Title**, **Star Icon & Count**, **Mana Orbs (`50/50`)**, **Secret Coins 1–3**, **Normal Mode / Practice Mode text**, **Progress Bars**, and **Percentages**!
+- **Per-Level Rename, Hide Coins & Custom Percentages (`Level Pack` button)**: Rename any level (updates `LevelPage`, `LevelInfoLayer`, and `LevelCell` search lists!), toggle **Hide Coins**, and set custom **Normal %** and **Practice %** text.
+
 ## What's New in v3.0.0
 
 - **Edit Any Text or Logo Anywhere**: Tap **Edit / Logo Text** on the **GEOMETRY DASH** logo, RobTop logo, any button, or any label in the game to replace it with custom text, colors, and built-in or uploaded fonts!

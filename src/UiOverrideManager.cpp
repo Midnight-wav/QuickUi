@@ -1,6 +1,10 @@
 #include "UiOverrideManager.hpp"
 #include "GlobalStudioManager.hpp"
 
+#include <Geode/binding/BoomScrollLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LevelPage.hpp>
+#include <Geode/binding/LevelSelectLayer.hpp>
 #include <Geode/binding/MenuGameLayer.hpp>
 #include <Geode/binding/TextArea.hpp>
 #include <Geode/utils/file.hpp>
@@ -840,6 +844,7 @@ void UiOverrideManager::applyLiveOverrideToTarget(
                 lbl->setFntFile(resolved.c_str());
             }
             if (!ov.customText.empty()) {
+                GlobalStudioManager::TextHookBypassGuard textGuard;
                 lbl->setString(ov.customText.c_str());
             }
         }
@@ -1399,7 +1404,104 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         targets.push_back(std::move(t));
     };
 
-    // 2. Walk direct children of the container
+    // 2. Special deep discovery for LevelSelectLayer's currently active LevelPage!
+    if (auto ls = typeinfo_cast<LevelSelectLayer*>(container)) {
+        if (ls->m_scrollLayer && ls->m_scrollLayer->m_pages && ls->m_scrollLayer->m_pages->count() > 0) {
+            auto pages = ls->m_scrollLayer->m_pages;
+            int count = static_cast<int>(pages->count());
+            int wrapped = ((ls->m_scrollLayer->m_page % count) + count) % count;
+            if (auto page = typeinfo_cast<LevelPage*>(pages->objectAtIndex(wrapped))) {
+                int lvlId = page->m_level ? page->m_level->m_levelID.value() : wrapped;
+                std::string pfx = fmt::format("lvl-{}", lvlId);
+
+                auto addPageNode = [&](CCNode* n, std::string const& suffix, std::string const& niceName) {
+                    if (!n || isQuickUiInternalNode(n)) return;
+                    std::string key = layerName + "::" + pfx + "::" + suffix;
+                    if (!n->isVisible() && !UiOverrideManager::get().hasOverride(key)) return;
+                    auto r = getWorldBoundingBox(n);
+                    if (r.size.width < 6.f || r.size.height < 6.f) return;
+                    if (!r.intersectsRect(screenRect)) return;
+
+                    EditableTarget t;
+                    t.key = makeUniqueKey(key);
+                    t.displayName = niceName;
+                    t.node = n;
+                    t.container = container;
+                    t.isBackground = false;
+                    t.hostLayerName = layerName;
+                    targets.push_back(std::move(t));
+                };
+
+                addPageNode(page->m_difficultySprite, "difficulty", "Difficulty Face");
+                addPageNode(page->m_nameLabel, "name", "Level Name");
+                addPageNode(page->m_starsSprite, "star-icon", "Star Icon");
+                addPageNode(page->m_starsLabel, "stars-label", "Stars Count");
+                addPageNode(page->m_normalProgressBar, "normal-bar", "Normal Mode Bar");
+                addPageNode(page->m_normalProgressLabel, "normal-pct", "Normal Mode %");
+                addPageNode(page->m_practiceProgressBar, "practice-bar", "Practice Mode Bar");
+                addPageNode(page->m_practiceProgressLabel, "practice-pct", "Practice Mode %");
+
+                if (page->m_coins) {
+                    int ci = 0;
+                    for (auto obj : CCArrayExt<CCObject*>(page->m_coins)) {
+                        if (auto coinNode = typeinfo_cast<CCNode*>(obj)) {
+                            addPageNode(coinNode, fmt::format("coin-{}", ci), fmt::format("Secret Coin {}", ci + 1));
+                            ++ci;
+                        }
+                    }
+                }
+
+                // Also discover labels & icons inside LevelPage (Normal Mode, Practice Mode, Orbs 50/50, Orb icon, etc.)
+                std::unordered_map<CCNode*, bool> seenPageNodes;
+                for (auto const& existing : targets) seenPageNodes[existing.node] = true;
+                seenPageNodes[page->m_levelDisplay] = true;
+
+                auto scanPageSubtree = [&](CCNode* parent, int depth, auto&& self) -> void {
+                    if (!parent || depth > 2) return;
+                    auto kids = parent->getChildren();
+                    if (!kids) return;
+                    int idxLbl = 0, idxSpr = 0;
+                    for (auto ch : CCArrayExt<CCNode*>(kids)) {
+                        if (!ch || isQuickUiInternalNode(ch) || ch == bgNode) continue;
+                        if (typeinfo_cast<CCMenu*>(ch)) continue;
+                        if (!ch->isVisible()) continue;
+
+                        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(ch)) {
+                            if (!seenPageNodes[lbl]) {
+                                std::string s = lbl->getString() ? lbl->getString() : "";
+                                std::string suffix = !lbl->getID().empty() ? std::string(lbl->getID()) : fmt::format("page-lbl-{}", idxLbl++);
+                                std::string disp = s.empty() ? "Level Label" : (s.size() > 18 ? s.substr(0, 18) : s);
+                                if (s.find("Normal") != std::string::npos) { suffix = "normal-mode-lbl"; disp = "Normal Mode Text"; }
+                                else if (s.find("Practice") != std::string::npos) { suffix = "practice-mode-lbl"; disp = "Practice Mode Text"; }
+                                else if (s.find('/') != std::string::npos) { suffix = "orbs-lbl"; disp = "Mana Orbs Text"; }
+                                addPageNode(lbl, suffix, disp);
+                                seenPageNodes[lbl] = true;
+                            }
+                            continue;
+                        }
+                        if (auto spr = typeinfo_cast<CCSprite*>(ch)) {
+                            if (!seenPageNodes[spr]) {
+                                auto r = getWorldBoundingBox(spr);
+                                // Skip giant card frames / progress bar backgrounds
+                                if (r.size.width > 0.f && r.size.width < 120.f && r.size.height < 90.f) {
+                                    std::string suffix = !spr->getID().empty() ? std::string(spr->getID()) : fmt::format("page-spr-{}", idxSpr++);
+                                    addPageNode(spr, suffix, prettifyName(suffix));
+                                    seenPageNodes[spr] = true;
+                                }
+                            }
+                            continue;
+                        }
+                        if (ch == page->m_levelDisplay) {
+                            self(ch, depth + 1, self);
+                        }
+                    }
+                };
+                scanPageSubtree(page, 0, scanPageSubtree);
+            }
+        }
+    }
+
+    // 3. Walk direct children of the container (plus nested level/info wrappers)
     auto children = container->getChildren();
     if (!children) return targets;
 

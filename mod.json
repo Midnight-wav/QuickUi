@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v3.0.0",
+	"version": "v3.1.0",
 	"developer": "QuickUi",
-	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: edit any logo/text, replace difficulty faces/coins/sprites globally, upload custom .ttf/.otf fonts & .mp3/Jukebox music, customize any level's icons/ground/BG, and sync profiles across devices!",
+	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: edit ANY text or level name, hide coins, swap difficulty faces/stars/sprites, upload custom fonts & MP3/Jukebox music, customize any level, and sync across devices!",
 	"tags": [
 		"customization",
 		"interface",

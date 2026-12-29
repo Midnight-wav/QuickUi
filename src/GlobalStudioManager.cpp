@@ -12,6 +12,9 @@
 #include <Geode/binding/GJRobotSprite.hpp>
 #include <Geode/binding/GJSpiderSprite.hpp>
 #include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/LevelCell.hpp>
+#include <Geode/binding/LevelInfoLayer.hpp>
+#include <Geode/binding/LevelPage.hpp>
 #include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/binding/PlayerObject.hpp>
@@ -36,6 +39,7 @@ namespace {
 
 thread_local bool s_bypassSpriteHook = false;
 thread_local bool s_bypassFontHook = false;
+thread_local bool s_bypassTextHook = false;
 
 constexpr auto CUSTOM_PLAYER_ICON_ID = "quickui.quickui/custom-player-icon";
 constexpr auto CUSTOM_PLAYER_META_KEY = "quickui.quickui/custom-player-meta";
@@ -366,6 +370,14 @@ GlobalStudioManager::FontHookBypassGuard::~FontHookBypassGuard() {
     s_bypassFontHook = prev;
 }
 
+bool GlobalStudioManager::isTextHookBypassed() { return s_bypassTextHook; }
+GlobalStudioManager::TextHookBypassGuard::TextHookBypassGuard() : prev(s_bypassTextHook) {
+    s_bypassTextHook = true;
+}
+GlobalStudioManager::TextHookBypassGuard::~TextHookBypassGuard() {
+    s_bypassTextHook = prev;
+}
+
 // ============================================================================
 // Singleton & directories
 // ============================================================================
@@ -464,6 +476,10 @@ matjson::Value GlobalStudioManager::toJson() const {
         if (!cfg.isActive()) continue;
         matjson::Value l = matjson::Value::object();
         l["displayName"] = cfg.displayName;
+        l["customLevelName"] = cfg.customLevelName;
+        l["hideCoins"] = cfg.hideCoins;
+        l["customNormalPct"] = cfg.customNormalPct;
+        l["customPracticePct"] = cfg.customPracticePct;
         l["hideGround"] = cfg.hideGround;
         l["hideBackground"] = cfg.hideBackground;
         l["useBgTint"] = cfg.useBgTint;
@@ -497,6 +513,15 @@ matjson::Value GlobalStudioManager::toJson() const {
     }
     root["levels"] = std::move(levelsObj);
 
+    // 5. Global Text Replacements
+    matjson::Value textsObj = matjson::Value::object();
+    for (auto const& [findTxt, replTxt] : m_textReplacements) {
+        if (!findTxt.empty()) {
+            textsObj[findTxt] = replTxt;
+        }
+    }
+    root["textReplacements"] = std::move(textsObj);
+
     return root;
 }
 
@@ -509,6 +534,7 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
     m_customFonts.clear();
     m_audioOverrides.clear();
     m_levelConfigs.clear();
+    m_textReplacements.clear();
 
     if (!root.isObject()) return;
 
@@ -562,6 +588,10 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
             if (!val.isObject()) continue;
             LevelCustomConfig cfg;
             if (val.contains("displayName")) cfg.displayName = val["displayName"].asString().unwrapOr("");
+            if (val.contains("customLevelName")) cfg.customLevelName = val["customLevelName"].asString().unwrapOr("");
+            if (val.contains("hideCoins")) cfg.hideCoins = val["hideCoins"].asBool().unwrapOr(false);
+            if (val.contains("customNormalPct")) cfg.customNormalPct = val["customNormalPct"].asString().unwrapOr("");
+            if (val.contains("customPracticePct")) cfg.customPracticePct = val["customPracticePct"].asString().unwrapOr("");
             if (val.contains("hideGround")) cfg.hideGround = val["hideGround"].asBool().unwrapOr(false);
             if (val.contains("hideBackground")) cfg.hideBackground = val["hideBackground"].asBool().unwrapOr(false);
             if (val.contains("useBgTint")) cfg.useBgTint = val["useBgTint"].asBool().unwrapOr(false);
@@ -594,6 +624,14 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
             if (cfg.isActive()) m_levelConfigs[key] = std::move(cfg);
         }
     }
+
+    if (root.contains("textReplacements") && root["textReplacements"].isObject()) {
+        for (auto const& [findTxt, val] : root["textReplacements"]) {
+            if (!findTxt.empty() && val.isString()) {
+                m_textReplacements[findTxt] = val.asString().unwrapOr("");
+            }
+        }
+    }
 }
 
 void GlobalStudioManager::load() {
@@ -618,6 +656,7 @@ void GlobalStudioManager::resetAll() {
     m_globalChatFont.clear();
     m_audioOverrides.clear();
     m_levelConfigs.clear();
+    m_textReplacements.clear();
     save();
 }
 
@@ -1473,6 +1512,129 @@ void GlobalStudioManager::applyToPlayerObject(PlayerObject* player, PlayLayer* p
     customSpr->setPosition({ 0.f, 0.f });
     host->addChild(customSpr, 20);
     host->setUserObject(CUSTOM_PLAYER_META_KEY, CCString::create(metaTag));
+}
+
+// ============================================================================
+// Level Metadata Overrides (Rename, Hide Coins, Custom Percentages)
+// ============================================================================
+
+void GlobalStudioManager::applyToLevelPage(LevelPage* page) {
+    if (!page || !page->m_level) return;
+    auto cfg = getEffectiveLevelConfig(page->m_level);
+
+    if (!cfg.customLevelName.empty() && page->m_nameLabel) {
+        TextHookBypassGuard guard;
+        page->m_nameLabel->setString(cfg.customLevelName.c_str());
+    }
+
+    if (page->m_coins) {
+        for (auto obj : CCArrayExt<CCObject*>(page->m_coins)) {
+            if (auto node = typeinfo_cast<CCNode*>(obj)) {
+                if (cfg.hideCoins) {
+                    node->setVisible(false);
+                }
+            }
+        }
+    }
+
+    if (!cfg.customNormalPct.empty() && page->m_normalProgressLabel) {
+        TextHookBypassGuard guard;
+        page->m_normalProgressLabel->setString(cfg.customNormalPct.c_str());
+    }
+
+    if (!cfg.customPracticePct.empty() && page->m_practiceProgressLabel) {
+        TextHookBypassGuard guard;
+        page->m_practiceProgressLabel->setString(cfg.customPracticePct.c_str());
+    }
+}
+
+void GlobalStudioManager::applyToLevelInfoLayer(LevelInfoLayer* layer) {
+    if (!layer || !layer->m_level) return;
+    auto cfg = getEffectiveLevelConfig(layer->m_level);
+
+    if (!cfg.customLevelName.empty()) {
+        if (auto titleNode = typeinfo_cast<CCLabelBMFont*>(layer->getChildByID("title-label"))) {
+            TextHookBypassGuard guard;
+            titleNode->setString(cfg.customLevelName.c_str());
+        }
+    }
+
+    if (cfg.hideCoins && layer->m_coins) {
+        for (auto obj : CCArrayExt<CCObject*>(layer->m_coins)) {
+            if (auto node = typeinfo_cast<CCNode*>(obj)) {
+                node->setVisible(false);
+            }
+        }
+    }
+
+    if (!cfg.customNormalPct.empty()) {
+        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(layer->getChildByID("normal-mode-percentage"))) {
+            TextHookBypassGuard guard;
+            lbl->setString(cfg.customNormalPct.c_str());
+        }
+    }
+
+    if (!cfg.customPracticePct.empty()) {
+        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(layer->getChildByID("practice-mode-percentage"))) {
+            TextHookBypassGuard guard;
+            lbl->setString(cfg.customPracticePct.c_str());
+        }
+    }
+}
+
+void GlobalStudioManager::applyToLevelCell(LevelCell* cell) {
+    if (!cell || !cell->m_level) return;
+    auto cfg = getEffectiveLevelConfig(cell->m_level);
+
+    if (!cfg.customLevelName.empty() && cell->m_mainLayer) {
+        if (auto nameLbl = typeinfo_cast<CCLabelBMFont*>(cell->m_mainLayer->getChildByID("level-name"))) {
+            TextHookBypassGuard guard;
+            nameLbl->setString(cfg.customLevelName.c_str());
+        }
+    }
+
+    if (cfg.hideCoins && cell->m_mainLayer) {
+        for (char const* cid : { "coin-icon-1", "coin-icon-2", "coin-icon-3" }) {
+            if (auto c = cell->m_mainLayer->getChildByID(cid)) {
+                c->setVisible(false);
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 5. Global Text Replacer (Edit ANY text anywhere in Geometry Dash!)
+// ============================================================================
+
+void GlobalStudioManager::setTextReplacement(std::string const& findText, std::string const& replaceWith) {
+    if (findText.empty()) return;
+    m_textReplacements[findText] = replaceWith;
+    save();
+}
+
+void GlobalStudioManager::removeTextReplacement(std::string const& findText) {
+    m_textReplacements.erase(findText);
+    save();
+}
+
+std::string GlobalStudioManager::resolveHookText(char const* originalText) const {
+    if (!originalText || s_bypassTextHook || m_textReplacements.empty()) return "";
+    std::string_view origView(originalText);
+    if (origView.empty()) return "";
+
+    // Fast exact match first
+    if (auto it = m_textReplacements.find(std::string(origView)); it != m_textReplacements.end()) {
+        return it->second;
+    }
+
+    // Case-insensitive exact match (so "Bloodbath" matches "BLOODBATH" or "bloodbath"!)
+    std::string origLow = string::toLower(std::string(origView));
+    for (auto const& [findTxt, replTxt] : m_textReplacements) {
+        if (string::toLower(findTxt) == origLow) {
+            return replTxt;
+        }
+    }
+    return "";
 }
 
 } // namespace quickui

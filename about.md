@@ -4,6 +4,8 @@ Turn **Geometry Dash** into your own live **UI, Menu & Custom Texture Pack Studi
 
 ## Features
 
+- **Edit ANY Text, Level Name, Coin & Percentage**: Rename **Bloodbath**, any RobTop level, **Normal Mode**, **Practice Mode**, or **100%** globally via **Global -> Text**, or edit individual elements directly on `LevelSelectLayer` (difficulty face, star icon, mana orbs, secret coins, progress bars & percentages)!
+- **Hide Coins & Per-Level Overrides**: Hide Secret/User Coins, rename levels across search/info/select screens, and customize progress % text per level.
 - **Edit Any Logo or Text Anywhere**: Replace the **Geometry Dash logo**, RobTop logo, buttons, or ANY existing label in the game with custom text, colors, and fonts (including your own uploaded `.ttf`/`.otf` fonts!).
 - **Global Studio (Difficulty Faces, Coins & Sprites)**: Replace any difficulty face (Easy through Extreme Demon — works on official AND online levels!), coins, stars, orbs, spikes, blocks, or ANY sprite frame by name with a custom picture that shows up everywhere in GD.
 - **Global Game Fonts + Custom Font Uploader**: Swap the entire game's Main (`bigFont`), Gold (`goldFont`), or Chat (`chatFont`) font with any of GD's 62 built-in fonts **or upload your own `.ttf` / `.otf` / `.fnt` font** (automatically baked with authentic Geometry Dash outlines!).
