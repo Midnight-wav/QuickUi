@@ -800,6 +800,9 @@ class $modify(QuickUiLevelPage, LevelPage) {
     struct Fields {
         std::vector<Ref<CCNode>> hiddenForCreateNew;
         bool tintedNameForCreateNew = false;
+        bool scaledDiffForCreateNew = false;
+        float origDiffScaleX = 1.f;
+        float origDiffScaleY = 1.f;
     };
 
     void restoreCreateNewTweaks() {
@@ -810,6 +813,11 @@ class $modify(QuickUiLevelPage, LevelPage) {
             m_nameLabel->setColor({ 255, 255, 255 });
             m_fields->tintedNameForCreateNew = false;
         }
+        if (m_fields->scaledDiffForCreateNew && m_difficultySprite) {
+            m_difficultySprite->setScaleX(m_fields->origDiffScaleX);
+            m_difficultySprite->setScaleY(m_fields->origDiffScaleY);
+            m_fields->scaledDiffForCreateNew = false;
+        }
         for (auto const& n : m_fields->hiddenForCreateNew) {
             if (n) n->setVisible(true);
         }
@@ -818,25 +826,40 @@ class $modify(QuickUiLevelPage, LevelPage) {
 
     void hideForCreateNew(CCNode* n) {
         if (!n || !n->isVisible()) return;
+        if (n == m_levelMenu || n == m_levelDisplay || n == m_nameLabel || n == m_difficultySprite) return;
         n->setVisible(false);
         m_fields->hiddenForCreateNew.push_back(n);
     }
 
     void applyCreateNewCardStyle() {
-        // Keep m_levelMenu & m_levelDisplay 100% NATIVE and CLICKABLE so tapping fires onPlay reliably!
+        // Keep m_levelMenu, m_levelDisplay (including its "background" 9-slice!), m_nameLabel & m_difficultySprite
+        // 100% NATIVE and VISIBLE so the rounded GD card shows up and tapping fires onPlay reliably!
+        if (m_levelMenu) m_levelMenu->setVisible(true);
+        if (m_levelDisplay) m_levelDisplay->setVisible(true);
+
         if (m_difficultySprite) {
+            m_difficultySprite->setVisible(true);
+            if (!m_fields->scaledDiffForCreateNew) {
+                m_fields->origDiffScaleX = m_difficultySprite->getScaleX();
+                m_fields->origDiffScaleY = m_difficultySprite->getScaleY();
+                m_fields->scaledDiffForCreateNew = true;
+            }
             if (auto plusFrame = CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName("GJ_plusBtn_001.png")) {
                 m_difficultySprite->setDisplayFrame(plusFrame);
+                m_difficultySprite->setScale(0.85f);
             }
         }
         if (m_nameLabel) {
+            m_nameLabel->setVisible(true);
             GlobalStudioManager::TextHookBypassGuard guard;
             m_nameLabel->setString("Create New");
             m_nameLabel->setColor({ 255, 225, 75 });
             m_fields->tintedNameForCreateNew = true;
         }
 
-        // Hide ONLY the stats/progress/coins elements for the Create New slot (recording each so we restore ONLY them!)
+        // Hide ONLY stars, coins, orbs (m_dynamicObjects), and the progress bars/mode labels on LevelPage.
+        // NOTE: Do NOT hide m_progressObjects (GD includes m_nameLabel & m_difficultySprite in it!)
+        //       and do NOT hide children of m_levelDisplay (child 0 is the card's "background" sprite!).
         hideForCreateNew(m_starsSprite);
         hideForCreateNew(m_starsLabel);
         hideForCreateNew(m_normalProgressBar);
@@ -849,21 +872,17 @@ class $modify(QuickUiLevelPage, LevelPage) {
                 hideForCreateNew(typeinfo_cast<CCNode*>(obj));
             }
         }
-        if (m_progressObjects) {
-            for (auto obj : CCArrayExt<CCObject*>(m_progressObjects)) {
+        if (m_dynamicObjects) {
+            for (auto obj : CCArrayExt<CCObject*>(m_dynamicObjects)) {
                 hideForCreateNew(typeinfo_cast<CCNode*>(obj));
             }
         }
-
-        // Also hide any orbs label/icon inside m_levelDisplay while leaving m_difficultySprite & m_nameLabel visible
-        if (m_levelDisplay) {
-            if (auto children = m_levelDisplay->getChildren()) {
-                for (auto ch : CCArrayExt<CCNode*>(children)) {
-                    if (!ch || ch == m_difficultySprite || ch == m_nameLabel) continue;
-                    if (typeinfo_cast<CCLabelBMFont*>(ch) || typeinfo_cast<CCSprite*>(ch)) {
-                        hideForCreateNew(ch);
-                    }
-                }
+        // Hide progress bar backgrounds & "Normal Mode" / "Practice Mode" labels (direct children of LevelPage except m_levelMenu)
+        if (auto children = this->getChildren()) {
+            for (auto ch : CCArrayExt<CCNode*>(children)) {
+                if (!ch || ch == m_levelMenu) continue;
+                if (ch->getID() == CREATE_NEW_SUBTITLE_ID) continue;
+                hideForCreateNew(ch);
             }
         }
 
@@ -874,8 +893,8 @@ class $modify(QuickUiLevelPage, LevelPage) {
         hintHolder->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 28.f });
         this->addChild(hintHolder, 10);
 
-        auto line1 = CCLabelBMFont::create("Tap the card above to add any GD level!", "goldFont.fnt");
-        line1->limitLabelWidth(340.f, 0.62f, 0.25f);
+        auto line1 = CCLabelBMFont::create("Tap the Create New card above to add a level!", "goldFont.fnt");
+        line1->limitLabelWidth(340.f, 0.58f, 0.24f);
         line1->setPosition({ 0.f, 12.f });
         hintHolder->addChild(line1);
 
