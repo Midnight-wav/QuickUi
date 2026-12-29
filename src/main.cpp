@@ -238,39 +238,46 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         });
     }
 
+    Ref<MenuLayer> safeLayer = layer;
+    CCMenuItemSpriteExtra* toggleBtn = nullptr;
+
+    // 1. Insert the QuickUi paintbrush button and update bottom-menu layout FIRST
+    // so every sibling button settles into its final layout position before overrides snapshot anything!
+    if (auto bottomMenu = layer->getChildByID("bottom-menu")) {
+        auto spr = makePaintbrushSprite(false, CircleBaseSize::MediumAlt);
+        toggleBtn = CCMenuItemExt::createSpriteExtra(
+            spr,
+            [safeLayer](CCMenuItemSpriteExtra* self) {
+                if (!safeLayer) return;
+                toggleEditModeOnContainer(safeLayer, "MenuLayer", self, CircleBaseSize::MediumAlt);
+            }
+        );
+        toggleBtn->setID(TOGGLE_BTN_ID);
+
+        if (auto children = bottomMenu->getChildren(); children && children->count() > 0) {
+            bottomMenu->insertBefore(toggleBtn, static_cast<CCNode*>(children->objectAtIndex(0)));
+        } else {
+            bottomMenu->addChild(toggleBtn);
+        }
+        bottomMenu->updateLayout();
+    }
+
+    // 2. Now apply saved overrides & render custom elements
     UiOverrideManager::get().applyAllForLayer(layer, "MenuLayer");
     CustomContentManager::get().renderElementsForLayer(layer, "MenuLayer");
 
-    Ref<MenuLayer> safeLayer = layer;
     geode::queueInMainThread([safeLayer]() {
         if (safeLayer && safeLayer->getParent()) {
+            if (auto bottomMenu = safeLayer->getChildByID("bottom-menu")) {
+                bottomMenu->updateLayout();
+            }
             UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
             CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
         }
     });
 
-    auto bottomMenu = layer->getChildByID("bottom-menu");
-    if (!bottomMenu) return;
-
-    auto spr = makePaintbrushSprite(false, CircleBaseSize::MediumAlt);
-    auto toggleBtn = CCMenuItemExt::createSpriteExtra(
-        spr,
-        [safeLayer](CCMenuItemSpriteExtra* self) {
-            if (!safeLayer) return;
-            toggleEditModeOnContainer(safeLayer, "MenuLayer", self, CircleBaseSize::MediumAlt);
-        }
-    );
-    toggleBtn->setID(TOGGLE_BTN_ID);
-
-    if (auto children = bottomMenu->getChildren(); children && children->count() > 0) {
-        bottomMenu->insertBefore(toggleBtn, static_cast<CCNode*>(children->objectAtIndex(0)));
-    } else {
-        bottomMenu->addChild(toggleBtn);
-    }
-    bottomMenu->updateLayout();
-
     // Auto-reopen Edit Mode if returning from Level Picking Mode!
-    if (CustomContentManager::get().consumePendingReopenEditLayer() == "MenuLayer") {
+    if (toggleBtn && CustomContentManager::get().consumePendingReopenEditLayer() == "MenuLayer") {
         Ref<CCMenuItemSpriteExtra> safeBtn = toggleBtn;
         geode::queueInMainThread([safeLayer, safeBtn]() {
             if (safeLayer && safeLayer->getParent() && safeBtn) {

@@ -43,6 +43,7 @@ public:
     float origScaleX = 1.f;
     float origScaleY = 1.f;
     CCPoint origPosition = CCPointZero;
+    bool hasAppliedPositionOffset = false;
     float origRotation = 0.f;
     bool origVisible = true;
     ccColor3B origColor = { 255, 255, 255 };
@@ -738,7 +739,10 @@ void UiOverrideManager::restoreTarget(EditableTarget const& target) {
 
     node->setScaleX(state->origScaleX);
     node->setScaleY(state->origScaleY);
-    node->setPosition(state->origPosition);
+    if (state->hasAppliedPositionOffset) {
+        node->setPosition(state->origPosition);
+        state->hasAppliedPositionOffset = false;
+    }
     node->setRotation(state->origRotation);
     node->setVisible(state->origVisible);
 
@@ -792,11 +796,16 @@ void UiOverrideManager::applyLiveOverrideToTarget(
     }
 
     // Apply position offset & rotation (for non-background nodes)
+    // Only override position if an explicit X/Y offset is set, so parent AxisLayouts never break!
     if (!target.isBackground) {
-        node->setPosition({
-            state->origPosition.x + ov.offsetX,
-            state->origPosition.y + ov.offsetY
-        });
+        if (std::abs(ov.offsetX) > 0.25f || std::abs(ov.offsetY) > 0.25f) {
+            state->origPosition = node->getPosition();
+            state->hasAppliedPositionOffset = true;
+            node->setPosition({
+                state->origPosition.x + ov.offsetX,
+                state->origPosition.y + ov.offsetY
+            });
+        }
         node->setRotation(state->origRotation + ov.rotation);
     }
 
