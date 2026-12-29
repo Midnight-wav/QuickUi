@@ -1,0 +1,41 @@
+{
+	"geode": "6.2.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "quickui.quickui",
+	"name": "QuickUi",
+	"version": "v1.0.0",
+	"developer": "QuickUi",
+	"description": "Quickly customize any Geometry Dash UI element and background with color tints or custom images right inside the game!",
+	"tags": [
+		"customization",
+		"interface",
+		"utility"
+	],
+	"dependencies": {
+		"geode.node-ids": ">=v1.23.3"
+	},
+	"resources": {
+		"sprites": [
+			"resources/*.png"
+		]
+	},
+	"settings": {
+		"enable-on-other-menus": {
+			"type": "bool",
+			"name": "Enable on Other Menus",
+			"description": "Show the QuickUi paintbrush edit button on Creator, Garage, Level Select, Search, and Browser menus in addition to the Main Menu.",
+			"default": true
+		},
+		"show-edit-outlines": {
+			"type": "bool",
+			"name": "Show Element Outlines",
+			"description": "Draw bounding-box outlines around every editable UI element while Edit Mode is active.",
+			"default": true
+		}
+	}
+}

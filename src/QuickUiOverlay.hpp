@@ -1,0 +1,48 @@
+#pragma once
+
+#include "UiOverrideManager.hpp"
+#include <Geode/Geode.hpp>
+#include <Geode/utils/function.hpp>
+#include <string>
+#include <vector>
+
+namespace quickui {
+
+class QuickUiOverlay : public cocos2d::CCLayer {
+public:
+    static QuickUiOverlay* create(
+        cocos2d::CCLayer* targetLayer,
+        std::string layerName,
+        geode::Function<void()> onExitEditMode = nullptr
+    );
+
+    void refresh();
+
+protected:
+    bool init(
+        cocos2d::CCLayer* targetLayer,
+        std::string layerName,
+        geode::Function<void()> onExitEditMode
+    );
+
+    void buildToolbar();
+    void rebuildMarkers();
+
+    void onEditTarget(size_t index);
+    void onEditBackground(cocos2d::CCObject*);
+    void onResetAll(cocos2d::CCObject*);
+    void onDone(cocos2d::CCObject*);
+
+    cocos2d::CCLayer* m_targetLayer = nullptr;
+    std::string m_layerName;
+    geode::Function<void()> m_onExitEditMode;
+
+    cocos2d::CCDrawNode* m_outlineCanvas = nullptr;
+    cocos2d::CCMenu* m_markersMenu = nullptr;
+    cocos2d::CCNode* m_toolbar = nullptr;
+
+    std::vector<EditableTarget> m_targets;
+    std::optional<EditableTarget> m_backgroundTarget;
+};
+
+} // namespace quickui
