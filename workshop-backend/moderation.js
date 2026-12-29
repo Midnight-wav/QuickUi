@@ -6,14 +6,15 @@ const jpeg = require('jpeg-js');
 
 // ============================================================================
 // Automated NSFW & Slur Moderation Reader
-// Inspects ALL text fields (including hidden/low-opacity elements), obfuscated
-// leetspeak/zero-width slurs, AND raw + opacity-boosted image pixels to catch
-// hidden or low-opacity NSFW imagery before any pack is approved for Workshop!
+// Inspects user-visible text fields (including hidden/low-opacity elements),
+// obfuscated leetspeak/zero-width slurs, AND raw + opacity-boosted image pixels
+// to catch hidden or low-opacity NSFW imagery — without false positives on
+// Geometry Dash sprites, numeric IDs, filenames, or GD level names!
 // ============================================================================
 
 const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 
-// Core severe slurs & explicit NSFW terms (checked with word boundaries & normalized forms)
+// Core severe slurs & explicit NSFW terms (word-bounded, checked on real words)
 const SEVERE_SLUR_PATTERNS = [
   /\bn+[i1l!|]+[g9q]+[e3a@4]+[r]+s?\b/i,
   /\bn+[i1l!|]+[g9q]+[a@4]+s?\b/i,
@@ -30,7 +31,6 @@ const SEVERE_SLUR_PATTERNS = [
   /\bs+w+[a@4]+s+t+[i1]+k+[a@4]+\b/i,
   /\bh+[e3]+[i1]+l+\s*h+[i1]+t+l+[e3]+r+\b/i,
   /\bn+[a@4]+z+[i1]+s?\b/i,
-  /\bk+y+s\b/i,
   /\bkill\s*your\s*self\b/i,
 ];
 
@@ -39,7 +39,6 @@ const NSFW_TEXT_PATTERNS = [
   /\bh+[e3]+n+t+[a@4]+[i1]+\b/i,
   /\bn+s+f+w+\b/i,
   /\br+u+l+[e3]+\s*3+4+\b/i,
-  /\br+3+4+\b/i,
   /\bx+v+[i1]+d+[e3]+[o0]+s?\b/i,
   /\bx+n+x+x+\b/i,
   /\bo+n+l+y+f+[a@4]+n+s+\b/i,
@@ -62,7 +61,6 @@ const NSFW_TEXT_PATTERNS = [
   /\bc+u+n+t+s?\b/i,
   /\bw+h+[o0]+r+[e3]+s?\b/i,
   /\bs+l+u+t+s?\b/i,
-  /\bg+[o0]+r+[e3]+\b/i,
 ];
 
 // Whitelist common Geometry Dash words/level names that should never false-positive
@@ -71,15 +69,24 @@ const GD_SAFE_WHITELIST = new Set([
   'clubstep', 'deadlocked', 'polargeist', 'clutterfunk', 'electrodynamix',
   'classic', 'assassin', 'night', 'cocktail', 'title', 'titles', 'button',
   'buttons', 'bottom', 'grass', 'pass', 'glass', 'class', 'bass', 'dash',
-  'scunthorpe', 'cumulus', 'document', 'documents', 'circumstance'
+  'scunthorpe', 'cumulus', 'document', 'documents', 'circumstance', 'gore'
 ]);
 
-function normalizeTextForCheck(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  let s = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  s = s.replace(ZERO_WIDTH_RE, '');
-  // Convert common leetspeak symbols inside words
-  const leet = s
+// Auto-generated / technical JSON keys that are NOT user-authored text
+// (prevents false positives from random timestamps, hex hashes, GD sprite frame names, file paths, etc.)
+const TECHNICAL_JSON_KEYS = new Set([
+  'id', 'ruleid', 'targetkey', 'layername', 'gdspritename', 'buttonbgsprite',
+  'framename', 'customimagefile', 'imagefile', 'fontfile', 'audiofile',
+  'musicpath', 'levelkey', 'savedat', 'filename', 'workshoppackid',
+  'workshopauthor', 'actiontarget', 'actiontype', 'buttonvisual', 'mode',
+  'type', 'format', 'packname', 'difficultyframe', 'bgimagefile', 'groundimagefile',
+  'custommusicfile', 'songpath', 'path', 'sha256'
+]);
+
+function normalizeTokenLeet(token) {
+  // CRITICAL: Never convert pure-digit tokens (e.g. "7175" -> "tits" or timestamps!)
+  if (!/[a-zA-Z]/.test(token)) return token;
+  return token
     .replace(/@/g, 'a')
     .replace(/4/g, 'a')
     .replace(/3/g, 'e')
@@ -91,28 +98,39 @@ function normalizeTextForCheck(raw) {
     .replace(/5/g, 's')
     .replace(/7/g, 't')
     .replace(/9/g, 'g');
-  return leet.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeTextForCheck(raw, applyLeet = true) {
+  if (!raw || typeof raw !== 'string') return '';
+  let s = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(ZERO_WIDTH_RE, '');
+  const cleaned = s.replace(/[^a-zA-Z0-9@!$|\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  if (!applyLeet) return cleaned;
+  return cleaned
+    .split(' ')
+    .map(normalizeTokenLeet)
+    .join(' ');
 }
 
 function collapseRepeats(s) {
   return s.replace(/([a-zA-Z])\1{2,}/g, '$1$1');
 }
 
-function inspectTextString(text, location, flags, isHiddenOrLowOpacity = false) {
+function inspectTextString(text, location, flags, isHiddenOrLowOpacity = false, applyLeet = true) {
   if (!text || typeof text !== 'string') return;
   const trimmed = text.trim();
   if (!trimmed) return;
+  if (GD_SAFE_WHITELIST.has(trimmed.toLowerCase())) return;
 
+  const norm = normalizeTextForCheck(trimmed, applyLeet);
   const variants = [
     trimmed,
-    normalizeTextForCheck(trimmed),
-    collapseRepeats(normalizeTextForCheck(trimmed)),
-    // Also catch spaced-out slurs like "n i g g e r" or "p o r n"
-    normalizeTextForCheck(trimmed).replace(/\b([a-zA-Z])\s+(?=[a-zA-Z]\b)/g, '$1')
+    norm,
+    collapseRepeats(norm),
+    // Catch spaced-out slurs like "n i g g e r" or "p o r n" (only single letters)
+    norm.replace(/\b([a-zA-Z])\s+(?=[a-zA-Z]\b)/g, '$1')
   ];
-
-  // Filter out pure whitelisted GD tokens if the whole string is safe
-  if (GD_SAFE_WHITELIST.has(trimmed.toLowerCase())) return;
 
   const hiddenTag = isHiddenOrLowOpacity ? ' (hidden / low-opacity element!)' : '';
 
@@ -136,7 +154,7 @@ function inspectTextString(text, location, flags, isHiddenOrLowOpacity = false) 
 function walkJsonForText(obj, pathPrefix, flags, inheritedHidden = false) {
   if (obj === null || obj === undefined) return;
   if (typeof obj === 'string') {
-    inspectTextString(obj, pathPrefix, flags, inheritedHidden);
+    inspectTextString(obj, pathPrefix, flags, inheritedHidden, true);
     return;
   }
   if (Array.isArray(obj)) {
@@ -146,9 +164,18 @@ function walkJsonForText(obj, pathPrefix, flags, inheritedHidden = false) {
   if (typeof obj === 'object') {
     const isHiddenHere = inheritedHidden || obj.hidden === true || (typeof obj.opacity === 'number' && obj.opacity < 45);
     for (const [k, v] of Object.entries(obj)) {
-      // Skip internal file hashes/paths that aren't user text, but DO check keys in textReplacements!
+      const kLow = k.toLowerCase();
+      // Always inspect textReplacement keys (user-authored find/replace words)
       if (pathPrefix.endsWith('textReplacements')) {
-        inspectTextString(k, `${pathPrefix}.key`, flags, isHiddenHere);
+        inspectTextString(k, `${pathPrefix}.key`, flags, isHiddenHere, true);
+      }
+      // Skip technical internal IDs, filenames, sprite frame names & paths
+      if (TECHNICAL_JSON_KEYS.has(kLow)) {
+        continue;
+      }
+      // Skip saved GD level metadata arrays (official/online GD level names shouldn't block someone's texture pack)
+      if (kLow === 'savedlevels' || kLow === 'custommainlevels') {
+        continue;
       }
       walkJsonForText(v, `${pathPrefix}.${k}`, flags, isHiddenHere);
     }
@@ -157,20 +184,27 @@ function walkJsonForText(obj, pathPrefix, flags, inheritedHidden = false) {
 
 // ============================================================================
 // Pixel-level Image Moderation (Detects both visible AND low-opacity / hidden
-// alpha-channel NSFW imagery!)
+// alpha-channel photographic NSFW imagery while sparing GD sprites/icons!)
 // ============================================================================
 
-function isSkinPixelRGB(r, g, b) {
-  // Standard YCbCr + RGB human skin-tone classifier
-  if (r <= 65 || g <= 35 || b <= 20) return false;
+function isNaturalSkinPixelRGB(r, g, b) {
+  if (r <= 75 || g <= 40 || b <= 25) return false;
   const maxC = Math.max(r, g, b);
   const minC = Math.min(r, g, b);
-  if (maxC - minC <= 15) return false;
-  if (Math.abs(r - g) <= 10 || r <= g || r <= b) return false;
+  const delta = maxC - minC;
+  if (delta <= 15) return false;
+  if (r <= g || r <= b || Math.abs(r - g) <= 12) return false;
+
+  // Exclude vibrant/neon/cartoon reds, pinks, yellows & oranges (HSV saturation > 0.62)
+  const sat = delta / maxC;
+  if (sat < 0.14 || sat > 0.60) return false;
+
+  // Exclude magenta/pink/red-blue hues where blue >= green
+  if (b >= g) return false;
 
   const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
   const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-  return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173;
+  return cb >= 80 && cb <= 124 && cr >= 135 && cr <= 168;
 }
 
 function decodeImageBuffer(buf, entryName) {
@@ -195,7 +229,9 @@ function inspectImagePixels(buf, entryName, lowOpacityUsedInJson, flags) {
   if (!img || !img.width || !img.height || !img.data) return;
 
   const { width, height, data } = img;
-  // Subsample large textures smoothly for fast O(1) runtime
+  // Tiny icon sprites (< 96px) are GD icons/buttons, not photographic NSFW
+  if (width < 96 && height < 96) return;
+
   const stepX = Math.max(1, Math.floor(width / 128));
   const stepY = Math.max(1, Math.floor(height / 128));
 
@@ -207,6 +243,7 @@ function inspectImagePixels(buf, entryName, lowOpacityUsedInJson, flags) {
   let lowAlphaSampled = 0;
   let lowAlphaSkin = 0;
   let smoothSkinNeighbors = 0;
+  const quantizedSkinColors = new Set();
 
   const xMinC = Math.floor(width * 0.2);
   const xMaxC = Math.floor(width * 0.8);
@@ -224,11 +261,11 @@ function inspectImagePixels(buf, entryName, lowOpacityUsedInJson, flags) {
 
       if (a === 0) continue;
 
-      const isSkin = isSkinPixelRGB(r, g, b);
+      const isSkin = isNaturalSkinPixelRGB(r, g, b);
       const inCenter = x >= xMinC && x <= xMaxC && y >= yMinC && y <= yMaxC;
 
-      if (a >= 1 && a <= 85) {
-        // Low-opacity pixel! Boost alpha to 255 in analysis so hidden low-opacity NSFW cannot bypass!
+      if (a >= 1 && a <= 75) {
+        // Low-opacity pixel! Analyze as if boosted to full opacity!
         lowAlphaSampled++;
         if (isSkin) lowAlphaSkin++;
       }
@@ -237,14 +274,16 @@ function inspectImagePixels(buf, entryName, lowOpacityUsedInJson, flags) {
       if (isSkin) {
         skinVisible++;
         if (inCenter) centerSkin++;
-        // Check smooth photographic skin continuity (distinguishes real photos from flat cartoon/orange GD icons)
+        // Track natural photographic shading variety (flat cartoon/UI boxes have very few distinct shades)
+        quantizedSkinColors.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+
         if (x + stepX < width) {
           const nIdx = (y * width + (x + stepX)) * 4;
           const dr = Math.abs(r - data[nIdx]);
           const dg = Math.abs(g - data[nIdx + 1]);
           const db = Math.abs(b - data[nIdx + 2]);
           const diff = dr + dg + db;
-          if (diff >= 3 && diff <= 36 && isSkinPixelRGB(data[nIdx], data[nIdx + 1], data[nIdx + 2])) {
+          if (diff >= 3 && diff <= 30 && isNaturalSkinPixelRGB(data[nIdx], data[nIdx + 1], data[nIdx + 2])) {
             smoothSkinNeighbors++;
           }
         }
@@ -253,22 +292,23 @@ function inspectImagePixels(buf, entryName, lowOpacityUsedInJson, flags) {
     }
   }
 
-  if (visibleSampled < 200) return;
+  if (visibleSampled < 300) return;
 
   const skinRatio = skinVisible / visibleSampled;
   const centerSkinRatio = centerSampled > 0 ? centerSkin / centerSampled : 0;
   const smoothSkinRatio = skinVisible > 0 ? smoothSkinNeighbors / skinVisible : 0;
   const lowAlphaRatio = totalSampled > 0 ? lowAlphaSampled / totalSampled : 0;
   const lowAlphaSkinRatio = lowAlphaSampled > 0 ? lowAlphaSkin / lowAlphaSampled : 0;
+  const skinShadeVariety = quantizedSkinColors.size;
 
-  // 1. Flag concealed low-opacity photographic NSFW layers (e.g. someone hides an explicit photo at 5% opacity!)
-  if (lowAlphaRatio > 0.25 && lowAlphaSkinRatio > 0.48 && smoothSkinRatio > 0.28) {
+  // 1. Flag concealed low-opacity photographic NSFW layers (alpha 1..75 boosted to 255)
+  if (lowAlphaRatio > 0.30 && lowAlphaSkinRatio > 0.62 && smoothSkinRatio > 0.38 && skinShadeVariety >= 30) {
     flags.push(`Blocked hidden / low-opacity NSFW image detected in ${entryName}`);
     return;
   }
 
-  // 2. Flag explicit photographic skin-heavy NSFW images (both normal and low-opacity JSON overrides!)
-  if (skinRatio > 0.56 && centerSkinRatio > 0.62 && smoothSkinRatio > 0.30) {
+  // 2. Flag explicit photographic skin-heavy NSFW images (requires real photographic shading variety)
+  if (skinRatio > 0.68 && centerSkinRatio > 0.74 && smoothSkinRatio > 0.42 && skinShadeVariety >= 35) {
     const tag = lowOpacityUsedInJson ? ' (low-opacity / hidden UI element)' : '';
     flags.push(`Blocked potential NSFW / explicit image in ${entryName}${tag}`);
     return;
@@ -324,9 +364,9 @@ async function moderateQuiPack({ name, description, authorName, packBuffer }) {
   let scriptCount = 0;
 
   // 1. Inspect pack metadata first
-  inspectTextString(name, 'pack title', flags, false);
-  inspectTextString(description, 'pack description', flags, false);
-  inspectTextString(authorName, 'author name', flags, false);
+  inspectTextString(name, 'pack title', flags, false, true);
+  inspectTextString(description, 'pack description', flags, false, true);
+  inspectTextString(authorName, 'author name', flags, false, true);
 
   let zip;
   try {
@@ -344,11 +384,11 @@ async function moderateQuiPack({ name, description, authorName, packBuffer }) {
   const collectedTextForAi = [`Title: ${name}`, `Description: ${description}`, `Author: ${authorName}`];
   const imageThumbsForAi = [];
 
-  // Pass 1: Scan all JSON configs & filenames
+  // Pass 1: Scan all JSON configs & filenames (filenames checked without leet digit conversion)
   for (const entry of entries) {
     if (entry.isDirectory) continue;
     const entryName = entry.entryName.replace(/\\/g, '/');
-    inspectTextString(entryName, `filename (${entryName})`, flags, false);
+    inspectTextString(entryName, `filename (${entryName})`, flags, false, false);
 
     if (entryName.toLowerCase().endsWith('.json')) {
       textCount++;
@@ -415,6 +455,7 @@ async function moderateQuiPack({ name, description, authorName, packBuffer }) {
   const itemSummary = summaryParts.length > 0 ? summaryParts.join(' • ') : `${textCount} configs`;
 
   if (flags.length > 0) {
+    console.log(`[check-nsfw] rejected pack "${name}" by "${authorName}":`, flags);
     return {
       approved: false,
       reason: flags[0],
