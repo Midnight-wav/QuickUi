@@ -37,6 +37,7 @@ protected:
     void onEditBackground(cocos2d::CCObject*);
     void onEditLoadingScreen(cocos2d::CCObject*);
     void onOpenGlobalStudio(cocos2d::CCObject*);
+    void onOpenWorkshop(cocos2d::CCObject*);
     void onOpenLevelStudio(cocos2d::CCObject*);
     void onResetAll(cocos2d::CCObject*);
     void onDone(cocos2d::CCObject*);

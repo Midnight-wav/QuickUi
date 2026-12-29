@@ -290,6 +290,40 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         bottomMenu->updateLayout();
     }
 
+    // 1b. Add a 1-tap "Workshop" button directly on the Home Screen (right-side-menu below Daily!)
+    if (auto rightMenu = layer->getChildByID("right-side-menu")) {
+        auto wsCircle = CircleButtonSprite::createWithSprite(
+            "paintbrush.png"_spr,
+            0.84f,
+            CircleBaseColor::DarkPurple,
+            CircleBaseSize::Medium
+        );
+        if (wsCircle) {
+            auto wsTag = CCLabelBMFont::create("WORKSHOP", "goldFont.fnt");
+            wsTag->setScale(0.36f);
+            wsTag->setPosition({ wsCircle->getContentSize().width / 2.f, 4.f });
+            wsCircle->addChild(wsTag, 5);
+
+            auto wsBtn = CCMenuItemExt::createSpriteExtra(
+                wsCircle,
+                [safeLayer](CCMenuItemSpriteExtra*) {
+                    WorkshopBrowserPopup::create([safeLayer]() {
+                        if (safeLayer && safeLayer->getParent()) {
+                            UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
+                            CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
+                            if (!safeLayer->getChildByID(OVERLAY_ID)) {
+                                ScriptManager::get().resumeLayer(safeLayer, "MenuLayer");
+                            }
+                        }
+                    })->show();
+                }
+            );
+            wsBtn->setID("quickui.quickui/workshop-home-button");
+            rightMenu->addChild(wsBtn);
+            rightMenu->updateLayout();
+        }
+    }
+
     // 2. Now apply saved overrides & render custom elements
     UiOverrideManager::get().applyAllForLayer(layer, "MenuLayer");
     CustomContentManager::get().renderElementsForLayer(layer, "MenuLayer");
@@ -298,6 +332,9 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         if (safeLayer && safeLayer->getParent()) {
             if (auto bottomMenu = safeLayer->getChildByID("bottom-menu")) {
                 bottomMenu->updateLayout();
+            }
+            if (auto rightMenu = safeLayer->getChildByID("right-side-menu")) {
+                rightMenu->updateLayout();
             }
             UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
             CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");

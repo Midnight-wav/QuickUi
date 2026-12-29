@@ -4,6 +4,7 @@
 #include "GlobalStudioPopups.hpp"
 #include "LoadingScreenEditorLayer.hpp"
 #include "QuickUiPopups.hpp"
+#include "WorkshopManager.hpp"
 
 #include <Geode/binding/BoomScrollLayer.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
@@ -143,8 +144,8 @@ void QuickUiOverlay::buildToolbar() {
         || m_layerName == "EditLevelLayer"
     );
     float barW = (isHome || isLevelScreen)
-        ? std::min(510.f, winSize.width - 36.f)
-        : std::min(430.f, winSize.width - 36.f);
+        ? std::min(536.f, winSize.width - 24.f)
+        : std::min(480.f, winSize.width - 24.f);
 
     m_toolbar = CCNode::create();
     m_toolbar->setID("quickui.quickui/edit-toolbar");
@@ -173,57 +174,64 @@ void QuickUiOverlay::buildToolbar() {
     toolbarMenu->setPosition({ barW / 2.f, 17.f });
     toolbarMenu->setLayout(
         RowLayout::create()
-            ->setGap(5.f)
+            ->setGap(4.5f)
             ->setAutoScale(true)
     );
     m_toolbar->addChild(toolbarMenu, 3);
 
     // 1. "+ Add" button (Add Custom Button, Text, Image, Level List, or Custom Menus!)
     auto addSpr = ButtonSprite::create("+ Add", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    addSpr->setScale(0.54f);
+    addSpr->setScale(0.52f);
     auto addBtn = CCMenuItemSpriteExtra::create(addSpr, this, menu_selector(QuickUiOverlay::onAddElement));
     addBtn->setID("quickui.quickui/add-elem-btn");
     toolbarMenu->addChild(addBtn);
 
     // 2. "BG" button (Change Background tint or wallpaper)
     auto bgSpr = ButtonSprite::create("BG", "goldFont.fnt", "GJ_button_02.png", 0.7f);
-    bgSpr->setScale(0.54f);
+    bgSpr->setScale(0.52f);
     auto bgBtn = CCMenuItemSpriteExtra::create(bgSpr, this, menu_selector(QuickUiOverlay::onEditBackground));
     bgBtn->setID("quickui.quickui/edit-background-btn");
     toolbarMenu->addChild(bgBtn);
 
     // 3. "Global" button (Difficulty Faces, Coins, Global Fonts, Audio/Jukebox, Level Packs, Cloud Sync!)
     auto globSpr = ButtonSprite::create("Global", "goldFont.fnt", "GJ_button_03.png", 0.7f);
-    globSpr->setScale(0.54f);
+    globSpr->setScale(0.52f);
     auto globBtn = CCMenuItemSpriteExtra::create(globSpr, this, menu_selector(QuickUiOverlay::onOpenGlobalStudio));
     globBtn->setID("quickui.quickui/global-studio-btn");
     toolbarMenu->addChild(globBtn);
 
-    // 4. "Loading Screen" button on Home Screen, OR "Level Pack" button on Level screens!
+    // 4. Direct "Workshop" button (Multiplayer Texture Pack Workshop!)
+    auto wsSpr = ButtonSprite::create("Workshop", "goldFont.fnt", "GJ_button_03.png", 0.7f);
+    wsSpr->setScale(0.52f);
+    auto wsBtn = CCMenuItemSpriteExtra::create(wsSpr, this, menu_selector(QuickUiOverlay::onOpenWorkshop));
+    wsBtn->setID("quickui.quickui/workshop-btn");
+    toolbarMenu->addChild(wsBtn);
+
+    // 5. "Loading Screen" button on Home Screen, OR "Level Pack" button on Level screens!
     if (isHome) {
         auto ldSpr = ButtonSprite::create("Loading", "goldFont.fnt", "GJ_button_05.png", 0.7f);
-        ldSpr->setScale(0.54f);
+        ldSpr->setScale(0.52f);
         auto ldBtn = CCMenuItemSpriteExtra::create(ldSpr, this, menu_selector(QuickUiOverlay::onEditLoadingScreen));
         ldBtn->setID("quickui.quickui/edit-loading-btn");
         toolbarMenu->addChild(ldBtn);
     } else if (isLevelScreen) {
         auto lpSpr = ButtonSprite::create("Level Pack", "goldFont.fnt", "GJ_button_05.png", 0.7f);
-        lpSpr->setScale(0.54f);
+        lpSpr->setScale(0.52f);
         auto lpBtn = CCMenuItemSpriteExtra::create(lpSpr, this, menu_selector(QuickUiOverlay::onOpenLevelStudio));
         lpBtn->setID("quickui.quickui/level-pack-btn");
         toolbarMenu->addChild(lpBtn);
     }
 
-    // 5. "Reset" button
+    // 6. "Reset" button
     auto resetSpr = ButtonSprite::create("Reset All", "goldFont.fnt", "GJ_button_06.png", 0.7f);
-    resetSpr->setScale(0.52f);
+    resetSpr->setScale(0.50f);
     auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(QuickUiOverlay::onResetAll));
     resetBtn->setID("quickui.quickui/reset-all-btn");
     toolbarMenu->addChild(resetBtn);
 
-    // 6. "Done" button
+    // 7. "Done" button
     auto doneSpr = ButtonSprite::create("Done", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    doneSpr->setScale(0.54f);
+    doneSpr->setScale(0.52f);
     auto doneBtn = CCMenuItemSpriteExtra::create(doneSpr, this, menu_selector(QuickUiOverlay::onDone));
     doneBtn->setID("quickui.quickui/done-btn");
     toolbarMenu->addChild(doneBtn);
@@ -428,6 +436,18 @@ void QuickUiOverlay::onEditLoadingScreen(CCObject*) {
 
 void QuickUiOverlay::onOpenGlobalStudio(CCObject*) {
     if (auto popup = GlobalStudioPopup::create(0, [this]() {
+        if (m_targetContainer) {
+            UiOverrideManager::get().applyAllForLayer(m_targetContainer, m_layerName);
+            CustomContentManager::get().renderElementsForLayer(m_targetContainer, m_layerName);
+        }
+        this->refresh();
+    })) {
+        popup->show();
+    }
+}
+
+void QuickUiOverlay::onOpenWorkshop(CCObject*) {
+    if (auto popup = WorkshopBrowserPopup::create([this]() {
         if (m_targetContainer) {
             UiOverrideManager::get().applyAllForLayer(m_targetContainer, m_layerName);
             CustomContentManager::get().renderElementsForLayer(m_targetContainer, m_layerName);

@@ -4,7 +4,7 @@
 
 Customize nearly every screen in Geometry Dash right inside the game—add online or local levels straight into the **Main RobTop Levels** carousel (with instant auto-play and live progress syncing), switch official & custom Demons to their **real Demon tier ratings**, edit any logo/text/star count/percentage, build completely custom menus with interactive **Level Lists**, replace difficulty faces & sprites globally, upload custom `.ttf`/`.otf` fonts and `.mp3`/Jukebox music, and save or sync your entire setup across devices.
 
-> **Latest Release:** [`v5.1.1`](https://github.com/Midnight-wav/QuickUi/releases/tag/v5.1.1) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
+> **Latest Release:** [`v5.2.0`](https://github.com/Midnight-wav/QuickUi/releases/tag/v5.2.0) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
 
 ## Screenshots
 
