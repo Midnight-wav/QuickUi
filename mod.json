@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v2.0.0",
+	"version": "v3.0.0",
 	"developer": "QuickUi",
-	"description": "In-game Geometry Dash UI & Menu Studio: tint or replace any UI/background/loading screen, live-resize icons, and add custom buttons, menus, text, images, and level lists anywhere!",
+	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: edit any logo/text, replace difficulty faces/coins/sprites globally, upload custom .ttf/.otf fonts & .mp3/Jukebox music, customize any level's icons/ground/BG, and sync profiles across devices!",
 	"tags": [
 		"customization",
 		"interface",

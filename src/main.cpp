@@ -1,4 +1,5 @@
 #include "CustomContentManager.hpp"
+#include "GlobalStudioManager.hpp"
 #include "QuickUiOverlay.hpp"
 #include "UiOverrideManager.hpp"
 
@@ -6,10 +7,13 @@
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/modify/CCLabelBMFont.hpp>
+#include <Geode/modify/CCSpriteFrameCache.hpp>
 #include <Geode/modify/ChallengesPage.hpp>
 #include <Geode/modify/CreatorLayer.hpp>
 #include <Geode/modify/DailyLevelPage.hpp>
 #include <Geode/modify/EditLevelLayer.hpp>
+#include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJGarageLayer.hpp>
 #include <Geode/modify/GJShopLayer.hpp>
 #include <Geode/modify/GauntletSelectLayer.hpp>
@@ -22,6 +26,8 @@
 #include <Geode/modify/LoadingLayer.hpp>
 #include <Geode/modify/MenuGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/ProfilePage.hpp>
 #include <Geode/modify/RewardsPage.hpp>
 #include <Geode/modify/SecretLayer.hpp>
@@ -632,5 +638,130 @@ class $modify(QuickUiDailyLevelPage, DailyLevelPage) {
         if (!DailyLevelPage::init(type)) return false;
         if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "DailyLevelPage", true);
         return true;
+    }
+};
+
+// ============================================================================
+// v3.0 Global Texture Pack, Font, Audio/Jukebox, & Level Studio Hooks!
+// ============================================================================
+
+class $modify(QuickUiSpriteFrameCache, CCSpriteFrameCache) {
+    CCSpriteFrame* spriteFrameByName(char const* pszName) {
+        auto orig = CCSpriteFrameCache::spriteFrameByName(pszName);
+        if (!pszName || GlobalStudioManager::isSpriteHookBypassed()) {
+            return orig;
+        }
+        if (auto replaced = GlobalStudioManager::get().getOverrideSpriteFrame(pszName, orig)) {
+            return replaced;
+        }
+        return orig;
+    }
+};
+
+class $modify(QuickUiLabelBMFont, CCLabelBMFont) {
+    bool initWithString(
+        char const* str,
+        char const* fntFile,
+        float width,
+        CCTextAlignment alignment,
+        CCPoint imageOffset
+    ) {
+        if (fntFile && !GlobalStudioManager::isFontHookBypassed()) {
+            std::string mapped = GlobalStudioManager::get().resolveHookFont(fntFile);
+            if (!mapped.empty()) {
+                GlobalStudioManager::FontHookBypassGuard guard;
+                if (CCLabelBMFont::initWithString(str, mapped.c_str(), width, alignment, imageOffset)) {
+                    return true;
+                }
+            }
+        }
+        return CCLabelBMFont::initWithString(str, fntFile, width, alignment, imageOffset);
+    }
+
+    void setFntFile(char const* fntFile) {
+        if (fntFile && !GlobalStudioManager::isFontHookBypassed()) {
+            std::string mapped = GlobalStudioManager::get().resolveHookFont(fntFile);
+            if (!mapped.empty()) {
+                GlobalStudioManager::FontHookBypassGuard guard;
+                CCLabelBMFont::setFntFile(mapped.c_str());
+                return;
+            }
+        }
+        CCLabelBMFont::setFntFile(fntFile);
+    }
+};
+
+class $modify(QuickUiAudioEngine, FMODAudioEngine) {
+    void playMusic(std::string path, bool shouldLoop, float fadeInTime, int channel) {
+        std::string mapped = GlobalStudioManager::get().resolveMusicPathForHook(path);
+        if (!mapped.empty()) {
+            path = std::move(mapped);
+        }
+        FMODAudioEngine::playMusic(path, shouldLoop, fadeInTime, channel);
+    }
+};
+
+class $modify(QuickUiPlayLayer, PlayLayer) {
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        GlobalStudioManager::get().applyToPlayLayer(this);
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        GlobalStudioManager::get().applyToPlayLayer(this);
+    }
+};
+
+class $modify(QuickUiPlayerObject, PlayerObject) {
+    void applyCustomIcon() {
+        if (auto pl = PlayLayer::get()) {
+            GlobalStudioManager::get().applyToPlayerObject(this, pl);
+        }
+    }
+
+    void updatePlayerArt() {
+        PlayerObject::updatePlayerArt();
+        applyCustomIcon();
+    }
+
+    void updatePlayerFrame(int frame) {
+        PlayerObject::updatePlayerFrame(frame);
+        applyCustomIcon();
+    }
+
+    void toggleFlyMode(bool enable, bool noEffects) {
+        PlayerObject::toggleFlyMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleRollMode(bool enable, bool noEffects) {
+        PlayerObject::toggleRollMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleBirdMode(bool enable, bool noEffects) {
+        PlayerObject::toggleBirdMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleDartMode(bool enable, bool noEffects) {
+        PlayerObject::toggleDartMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleRobotMode(bool enable, bool noEffects) {
+        PlayerObject::toggleRobotMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleSpiderMode(bool enable, bool noEffects) {
+        PlayerObject::toggleSpiderMode(enable, noEffects);
+        applyCustomIcon();
+    }
+
+    void toggleSwingMode(bool enable, bool noEffects) {
+        PlayerObject::toggleSwingMode(enable, noEffects);
+        applyCustomIcon();
     }
 };

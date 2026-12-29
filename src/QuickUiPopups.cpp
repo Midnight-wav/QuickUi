@@ -1,6 +1,7 @@
 #include "QuickUiPopups.hpp"
 #include "CustomContentManager.hpp"
 #include "CustomCreatorPopups.hpp"
+#include "GlobalStudioManager.hpp"
 #include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -221,12 +222,16 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
         auto tfBtn = CCMenuItemSpriteExtra::create(tfSpr, this, menu_selector(ChangeUiPopup::onTransform));
         actionMenu->addChild(tfBtn);
 
-        if (typeinfo_cast<CCLabelBMFont*>(m_target.node) != nullptr) {
-            auto txtSpr = ButtonSprite::create("Edit Text", "goldFont.fnt", "GJ_button_02.png", 0.72f);
-            txtSpr->setScale(0.68f);
-            auto txtBtn = CCMenuItemSpriteExtra::create(txtSpr, this, menu_selector(ChangeUiPopup::onEditText));
-            actionMenu->addChild(txtBtn);
-        }
+        bool isLabel = (typeinfo_cast<CCLabelBMFont*>(m_target.node) != nullptr);
+        auto txtSpr = ButtonSprite::create(
+            isLabel ? "Edit Text" : "Edit / Logo Text",
+            "goldFont.fnt",
+            "GJ_button_02.png",
+            0.72f
+        );
+        txtSpr->setScale(0.68f);
+        auto txtBtn = CCMenuItemSpriteExtra::create(txtSpr, this, menu_selector(ChangeUiPopup::onEditText));
+        actionMenu->addChild(txtBtn);
 
         bool isHidden = ovOpt && ovOpt->hidden;
         auto hideSpr = ButtonSprite::create(
@@ -1055,6 +1060,18 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
         if (auto s = lbl->getString()) m_text = s;
         if (auto f = lbl->getFntFile()) m_fontFile = f;
         m_color = lbl->getColor();
+    } else {
+        // Pre-fill friendly text when replacing a sprite/logo/button with text
+        if (m_target.key.find("main-title") != std::string::npos || m_target.key.find("gd-logo") != std::string::npos) {
+            m_text = "GEOMETRY DASH";
+            m_fontFile = "goldFont.fnt";
+        } else if (m_target.key.find("robtop-logo") != std::string::npos) {
+            m_text = "ROBTOP GAMES";
+            m_fontFile = "goldFont.fnt";
+        } else {
+            m_text = m_target.displayName;
+            m_fontFile = "goldFont.fnt";
+        }
     }
     if (auto ov = UiOverrideManager::get().getOverride(m_target.key)) {
         if (!ov->customText.empty()) m_text = ov->customText;
@@ -1062,7 +1079,8 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
         if (ov->mode == OverrideMode::Tint) m_color = ov->tintColor;
     }
 
-    this->setTitle("Edit Label Text", "goldFont.fnt", 0.80f, 22.f);
+    bool isLabelNode = (typeinfo_cast<CCLabelBMFont*>(m_target.node) != nullptr);
+    this->setTitle(isLabelNode ? "Edit Text" : "Replace with Text", "goldFont.fnt", 0.80f, 22.f);
 
     // Text input
     m_textInput = TextInput::create(220.f, "Enter custom text...", "bigFont.fnt");
@@ -1133,7 +1151,7 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
         swatchMenu->addChild(wheelBtn);
     }
 
-    // Right side: Scrollable GD Font Picker!
+    // Right side: Scrollable GD + Custom Font Picker!
     auto fntHeader = CCLabelBMFont::create("Choose Font:", "goldFont.fnt");
     fntHeader->setScale(0.50f);
     fntHeader->setPosition({ 332.f, 238.f });
@@ -1152,9 +1170,18 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
     auto scroll = createSmoothScroll({ 158.f, 142.f }, { 254.f, 67.f }, m_mainLayer, 3, true);
     float innerW = scroll->getContentSize().width;
 
-    auto const& fonts = CustomContentManager::getGdFontPresets();
+    // Combine uploaded custom fonts (first!) + built-in GD fonts
+    struct FontChoice { std::string id; std::string label; bool isCustom; };
+    std::vector<FontChoice> allFonts;
+    for (auto const& cf : GlobalStudioManager::get().getCustomFonts()) {
+        allFonts.push_back({ cf.id, "[Custom] " + cf.name, true });
+    }
+    for (auto const& fp : CustomContentManager::getGdFontPresets()) {
+        allFonts.push_back({ fp.id, fp.label, false });
+    }
+
     float rowH = 26.f;
-    float totalH = std::max(142.f, static_cast<float>(fonts.size()) * rowH + 4.f);
+    float totalH = std::max(142.f, static_cast<float>(allFonts.size()) * rowH + 4.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto fontMenu = ScrollFriendlyMenu::create();
@@ -1162,8 +1189,8 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
     fontMenu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(fontMenu);
 
-    for (size_t i = 0; i < fonts.size(); ++i) {
-        auto const& fp = fonts[i];
+    for (size_t i = 0; i < allFonts.size(); ++i) {
+        auto const& fp = allFonts[i];
         float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 2.f;
 
         auto rowNode = CCNode::create();
@@ -1172,12 +1199,18 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
         rowBg->setScale(0.5f);
         rowBg->setContentSize({ (innerW - 6.f) * 2.f, 44.f });
         rowBg->setPosition({ (innerW - 6.f) / 2.f, 11.f });
-        rowBg->setColor({ 40, 45, 70 });
-        rowBg->setOpacity(170);
+        rowBg->setColor(fp.isCustom ? ccColor3B{ 30, 68, 75 } : ccColor3B{ 40, 45, 70 });
+        rowBg->setOpacity(175);
         rowNode->addChild(rowBg);
 
-        auto sample = CCLabelBMFont::create(fp.label.c_str(), fp.id.c_str());
-        if (!sample) sample = CCLabelBMFont::create(fp.label.c_str(), "bigFont.fnt");
+        std::string resolvedPath = GlobalStudioManager::get().resolveFontPath(fp.id);
+        CCLabelBMFont* sample = nullptr;
+        {
+            GlobalStudioManager::FontHookBypassGuard guard;
+            sample = CCLabelBMFont::create(fp.label.c_str(), resolvedPath.c_str());
+            if (!sample) sample = CCLabelBMFont::create(fp.label.c_str(), "bigFont.fnt");
+        }
+        if (fp.isCustom) sample->setColor({ 140, 255, 255 });
         sample->limitLabelWidth(innerW - 18.f, 0.42f, 0.14f);
         sample->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         rowNode->addChild(sample, 2);
@@ -1211,14 +1244,24 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
 
 void EditLabelTextPopup::updatePreview() {
     if (m_fontNameLabel) {
-        m_fontNameLabel->setString(m_fontFile.c_str());
+        std::string shownFont = m_fontFile;
+        if (shownFont.starts_with("custom_font::")) {
+            shownFont = "Custom: " + shownFont.substr(13);
+        }
+        m_fontNameLabel->setString(shownFont.c_str());
+        m_fontNameLabel->limitLabelWidth(160.f, 0.58f, 0.25f);
     }
     if (!m_previewHolder) return;
     m_previewHolder->removeAllChildren();
 
     std::string shown = m_text.empty() ? "Sample Text" : m_text;
-    auto lbl = CCLabelBMFont::create(shown.c_str(), m_fontFile.c_str());
-    if (!lbl) lbl = CCLabelBMFont::create(shown.c_str(), "bigFont.fnt");
+    std::string resolvedPath = GlobalStudioManager::get().resolveFontPath(m_fontFile);
+    CCLabelBMFont* lbl = nullptr;
+    {
+        GlobalStudioManager::FontHookBypassGuard guard;
+        lbl = CCLabelBMFont::create(shown.c_str(), resolvedPath.c_str());
+        if (!lbl) lbl = CCLabelBMFont::create(shown.c_str(), "bigFont.fnt");
+    }
     if (lbl) {
         lbl->setColor(m_color);
         lbl->limitLabelWidth(190.f, 0.65f, 0.15f);
@@ -1237,7 +1280,7 @@ void EditLabelTextPopup::onApply(CCObject*) {
 
     UiOverrideManager::get().setOverride(m_target.key, ov);
     UiOverrideManager::get().applyOverrideToTarget(m_target);
-    Notification::create("Updated label text & font!", NotificationIcon::Success)->show();
+    Notification::create("Updated text & font!", NotificationIcon::Success)->show();
     if (m_onChanged) m_onChanged();
     this->onClose(nullptr);
 }
@@ -1245,7 +1288,7 @@ void EditLabelTextPopup::onApply(CCObject*) {
 void EditLabelTextPopup::onReset(CCObject*) {
     UiOverrideManager::get().removeOverride(m_target.key);
     UiOverrideManager::get().restoreTarget(m_target);
-    Notification::create("Reset label to default", NotificationIcon::Success)->show();
+    Notification::create("Reset to default", NotificationIcon::Success)->show();
     if (m_onChanged) m_onChanged();
     this->onClose(nullptr);
 }

@@ -1,12 +1,13 @@
 # QuickUi
 
-Turn **Geometry Dash** into your own live UI & Menu Studio—right inside the game!
+Turn **Geometry Dash** into your own live **UI, Menu & Custom Texture Pack Studio**—right inside the game!
 
 ## Features
 
-- **Customize Almost Every Screen**: Works on the Main Menu, Startup Loading Screen, Creator Hub, Garage, Level Select, Search, My Levels / Browser, Level Edit & Info pages, Leaderboards, Treasure Room, Vaults, Gauntlets, Shops, Profile, Quests, Daily Chests, and Daily/Weekly popups!
-- **Color Tint & Custom Images + Live Size Preview**: Recolor any UI or background with GD's native color wheel, upload PNG/JPG images, and use **Live Screen Size Preview** to resize icons right on screen in real time.
-- **Startup Loading Screen Editor**: Preview and customize everything on the RobTopGames loading screen right from the Home Screen Edit Mode toolbar.
-- **Custom Menus & Custom Buttons**: Add new buttons (24 GD icons, GD text buttons, or custom images) to any menu and link them to built-in GD menus or brand-new custom menus.
-- **Custom Text, Images & Level Lists**: Add custom text using all 62 GD fonts & any color, upload custom images, or build custom level lists by checking off levels directly inside GD's Online/Search/My Levels screens.
-- **Live Move X/Y, Size & Rotate**: Drag elements directly on screen and adjust size and rotation live.
+- **Edit Any Logo or Text Anywhere**: Replace the **Geometry Dash logo**, RobTop logo, buttons, or ANY existing label in the game with custom text, colors, and fonts (including your own uploaded `.ttf`/`.otf` fonts!).
+- **Global Studio (Difficulty Faces, Coins & Sprites)**: Replace any difficulty face (Easy through Extreme Demon — works on official AND online levels!), coins, stars, orbs, spikes, blocks, or ANY sprite frame by name with a custom picture that shows up everywhere in GD.
+- **Global Game Fonts + Custom Font Uploader**: Swap the entire game's Main (`bigFont`), Gold (`goldFont`), or Chat (`chatFont`) font with any of GD's 62 built-in fonts **or upload your own `.ttf` / `.otf` / `.fnt` font** (automatically baked with authentic Geometry Dash outlines!).
+- **Global Music & Jukebox / Song Integration**: Replace Main Menu, Practice, Shop, Vault, Treasure Room, or per-level music using uploaded `.mp3`/`.ogg`/`.wav` files, **in-game downloaded songs**, or **Jukebox (`fleym.nongd`) NONGs**!
+- **Level Texture Pack Studio**: Customize **any level** (e.g. *Can't Let Go*, all 22 official levels, any Online Level ID, or All Levels globally) — replace every player icon (Cube, Ship, Ball, UFO, Wave, Robot, Spider, Swing), **hide the ground**, hide/replace the background, customize ground textures/tints, and override level music!
+- **Save Profiles, `.quickuipack` Export & Cloud Sync**: Save multiple named setups, revert to normal vanilla GD and jump back anytime, export/import portable `.quickuipack` bundles across devices, or sync via **GD Account** and **GDrive Backup mod**!
+- **Full Menu Creator & Loading Screen Editor**: Customize 20+ GD screens & popups, edit the startup loading screen, live-resize icons, and add custom buttons, menus, text, images, and multi-pick level lists anywhere!

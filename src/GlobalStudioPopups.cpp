@@ -1,0 +1,1672 @@
+#include "GlobalStudioPopups.hpp"
+#include "CustomContentManager.hpp"
+#include "ScrollHelpers.hpp"
+#include "UiOverrideManager.hpp"
+
+#include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/binding/CCMenuItemToggler.hpp>
+#include <Geode/binding/FMODAudioEngine.hpp>
+#include <Geode/binding/FLAlertLayer.hpp>
+#include <Geode/binding/GameManager.hpp>
+#include <Geode/ui/ColorPickPopup.hpp>
+#include <Geode/ui/NineSlice.hpp>
+#include <Geode/ui/Notification.hpp>
+#include <Geode/utils/cocos.hpp>
+#include <Geode/utils/string.hpp>
+#include <algorithm>
+#include <cmath>
+
+using namespace geode::prelude;
+
+namespace quickui {
+
+namespace {
+
+NineSlice* makeDarkBox(CCSize const& size, GLubyte opacity = 105) {
+    auto panel = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
+    panel->setScale(0.5f);
+    panel->setContentSize({ size.width * 2.f, size.height * 2.f });
+    panel->setColor({ 0, 0, 0 });
+    panel->setOpacity(opacity);
+    return panel;
+}
+
+CCSprite* createVanillaSpriteFrame(std::string const& frameName) {
+    GlobalStudioManager::SpriteHookBypassGuard guard;
+    if (CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(frameName.c_str())) {
+        return CCSprite::createWithSpriteFrameName(frameName.c_str());
+    }
+    return CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png");
+}
+
+CCSprite* createTabPill(char const* text, bool active, float width = 78.f) {
+    auto spr = ButtonSprite::create(
+        text,
+        static_cast<int>(width),
+        true,
+        "goldFont.fnt",
+        active ? "GJ_button_02.png" : "GJ_button_04.png",
+        28.f,
+        0.72f
+    );
+    spr->setScale(0.76f);
+    return spr;
+}
+
+std::string formatBytes(uint64_t bytes) {
+    if (bytes < 1024) return fmt::format("{} B", bytes);
+    if (bytes < 1024 * 1024) return fmt::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
+    return fmt::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+}
+
+} // namespace
+
+// ============================================================================
+// SongPickerPopup (In-Game Downloaded Songs + Jukebox NONGs)
+// ============================================================================
+
+SongPickerPopup* SongPickerPopup::create(std::string title, OnSongPicked onPicked) {
+    auto ret = new SongPickerPopup();
+    if (ret && ret->init(std::move(title), std::move(onPicked))) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool SongPickerPopup::init(std::string title, OnSongPicked onPicked) {
+    if (!Popup::init(420.f, 285.f, "GJ_square01.png")) return false;
+    m_onPicked = std::move(onPicked);
+
+    this->setID("song-picker-popup"_spr);
+    this->setTitle(title.c_str(), "goldFont.fnt", 0.78f, 22.f);
+
+    m_downloaded = GlobalStudioManager::scanDownloadedSongs();
+    m_jukebox = GlobalStudioManager::scanJukeboxSongs();
+
+    m_tabMenu = CCMenu::create();
+    m_tabMenu->setPosition({ m_size.width / 2.f, m_size.height - 52.f });
+    m_mainLayer->addChild(m_tabMenu, 5);
+
+    auto searchInput = TextInput::create(240.f, "Filter songs by name...", "bigFont.fnt");
+    searchInput->setScale(0.80f);
+    searchInput->setPosition({ m_size.width / 2.f, m_size.height - 82.f });
+    searchInput->setCallback([this](std::string const& v) {
+        m_query = string::toLower(v);
+        this->rebuildList();
+    });
+    m_mainLayer->addChild(searchInput, 4);
+
+    auto bgBox = makeDarkBox({ 384.f, 162.f }, 110);
+    bgBox->setPosition({ m_size.width / 2.f, 108.f });
+    m_mainLayer->addChild(bgBox, 1);
+
+    m_listHost = CCNode::create();
+    m_listHost->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_listHost, 3);
+
+    rebuildList();
+    return true;
+}
+
+void SongPickerPopup::rebuildList() {
+    if (m_tabMenu) {
+        m_tabMenu->removeAllChildren();
+        std::string dlLbl = fmt::format("GD Songs ({})", m_downloaded.size());
+        std::string jbLbl = fmt::format("Jukebox ({})", m_jukebox.size());
+
+        auto dlBtn = CCMenuItemExt::createSpriteExtra(
+            createTabPill(dlLbl.c_str(), m_tab == 0, 140.f),
+            [this](CCMenuItemSpriteExtra*) { m_tab = 0; this->rebuildList(); }
+        );
+        dlBtn->setPosition({ -78.f, 0.f });
+        m_tabMenu->addChild(dlBtn);
+
+        auto jbBtn = CCMenuItemExt::createSpriteExtra(
+            createTabPill(jbLbl.c_str(), m_tab == 1, 140.f),
+            [this](CCMenuItemSpriteExtra*) { m_tab = 1; this->rebuildList(); }
+        );
+        jbBtn->setPosition({ 78.f, 0.f });
+        m_tabMenu->addChild(jbBtn);
+    }
+
+    if (!m_listHost) return;
+    m_listHost->removeAllChildren();
+
+    auto const& srcList = (m_tab == 0) ? m_downloaded : m_jukebox;
+    std::vector<DiscoveredSong> filtered;
+    for (auto const& s : srcList) {
+        if (m_query.empty()
+            || string::toLower(s.title).find(m_query) != std::string::npos
+            || string::toLower(s.artist).find(m_query) != std::string::npos) {
+            filtered.push_back(s);
+        }
+    }
+
+    if (filtered.empty()) {
+        std::string msg = (m_tab == 0)
+            ? "No downloaded GD songs found.\nDownload songs in-game first, or use Upload MP3!"
+            : (GlobalStudioManager::isJukeboxLoaded()
+                ? "Jukebox is installed, but no NONG audio files were found yet."
+                : "Jukebox mod (fleym.nongd) not detected.\nInstall Jukebox or upload any .mp3/.ogg/.wav directly!");
+        auto emptyLbl = CCLabelBMFont::create(msg.c_str(), "chatFont.fnt");
+        emptyLbl->setAlignment(kCCTextAlignmentCenter);
+        emptyLbl->setScale(0.68f);
+        emptyLbl->setColor({ 220, 225, 240 });
+        emptyLbl->setPosition({ m_size.width / 2.f, 112.f });
+        m_listHost->addChild(emptyLbl);
+        return;
+    }
+
+    auto scroll = createSmoothScroll({ 372.f, 152.f }, { 20.f, 32.f }, m_listHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+    float rowH = 34.f;
+    float totalH = std::max(152.f, static_cast<float>(filtered.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < filtered.size(); ++i) {
+        auto const& song = filtered[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 135);
+        rowBg->setColor({ 36, 44, 72 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        auto titleLbl = CCLabelBMFont::create(song.title.c_str(), "bigFont.fnt");
+        titleLbl->setAnchorPoint({ 0.f, 0.5f });
+        titleLbl->limitLabelWidth(210.f, 0.36f, 0.14f);
+        titleLbl->setPosition({ 12.f, y + 6.f });
+        scroll->m_contentLayer->addChild(titleLbl, 1);
+
+        std::string sub = song.artist.empty()
+            ? (song.songID > 0 ? fmt::format("ID: {}", song.songID) : song.source)
+            : fmt::format("{} {}", song.artist, song.songID > 0 ? fmt::format("(#{})", song.songID) : "");
+        auto subLbl = CCLabelBMFont::create(sub.c_str(), "chatFont.fnt");
+        subLbl->setAnchorPoint({ 0.f, 0.5f });
+        subLbl->setColor({ 165, 225, 255 });
+        subLbl->limitLabelWidth(210.f, 0.54f, 0.20f);
+        subLbl->setPosition({ 12.f, y - 7.f });
+        scroll->m_contentLayer->addChild(subLbl, 1);
+
+        std::string playPath = song.path;
+        auto playSpr = ButtonSprite::create("Play", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+        playSpr->setScale(0.55f);
+        auto playBtn = CCMenuItemExt::createSpriteExtra(playSpr, [playPath](CCMenuItemSpriteExtra*) {
+            if (auto fmod = FMODAudioEngine::sharedEngine()) {
+                fmod->playMusic(playPath, true, 0.25f, 0);
+            }
+            Notification::create("Previewing song...", NotificationIcon::Info)->show();
+        });
+        playBtn->setPosition({ innerW - 92.f, y });
+        menu->addChild(playBtn);
+
+        DiscoveredSong pickedCopy = song;
+        auto selSpr = ButtonSprite::create("Use", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+        selSpr->setScale(0.58f);
+        auto selBtn = CCMenuItemExt::createSpriteExtra(selSpr, [this, pickedCopy](CCMenuItemSpriteExtra*) {
+            if (m_onPicked) m_onPicked(pickedCopy);
+            this->onClose(nullptr);
+        });
+        selBtn->setPosition({ innerW - 36.f, y });
+        menu->addChild(selBtn);
+    }
+
+    scroll->moveToTop();
+}
+
+// ============================================================================
+// LevelCustomizePopup (Per-Level or Global Level Texture Pack Studio!)
+// ============================================================================
+
+LevelCustomizePopup* LevelCustomizePopup::create(
+    std::string levelKey,
+    std::string displayName,
+    geode::Function<void()> onSaved
+) {
+    auto ret = new LevelCustomizePopup();
+    if (ret && ret->init(std::move(levelKey), std::move(displayName), std::move(onSaved))) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool LevelCustomizePopup::init(
+    std::string levelKey,
+    std::string displayName,
+    geode::Function<void()> onSaved
+) {
+    if (!Popup::init(450.f, 298.f, "GJ_square01.png")) return false;
+
+    m_levelKey = std::move(levelKey);
+    m_displayName = std::move(displayName);
+    m_onSaved = std::move(onSaved);
+
+    m_cfg = GlobalStudioManager::get().getLevelConfig(m_levelKey).value_or(LevelCustomConfig{});
+    if (m_cfg.displayName.empty()) m_cfg.displayName = m_displayName;
+
+    this->setID("level-customize-popup"_spr);
+    this->setTitle(fmt::format("Level Studio: {}", m_displayName).c_str(), "goldFont.fnt", 0.72f, 22.f);
+
+    m_tabMenu = CCMenu::create();
+    m_tabMenu->setPosition({ m_size.width / 2.f, m_size.height - 50.f });
+    m_mainLayer->addChild(m_tabMenu, 5);
+
+    m_contentHost = CCNode::create();
+    m_contentHost->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_contentHost, 3);
+
+    // Bottom buttons: Reset Level + Done
+    auto resetSpr = ButtonSprite::create("Reset Level", "goldFont.fnt", "GJ_button_06.png", 0.72f);
+    resetSpr->setScale(0.68f);
+    auto resetBtn = CCMenuItemExt::createSpriteExtra(resetSpr, [this](CCMenuItemSpriteExtra*) {
+        m_cfg = LevelCustomConfig{};
+        m_cfg.displayName = m_displayName;
+        GlobalStudioManager::get().removeLevelConfig(m_levelKey);
+        Notification::create(fmt::format("Reset {} to vanilla!", m_displayName), NotificationIcon::Success)->show();
+        if (m_onSaved) m_onSaved();
+        this->rebuildContent();
+    });
+    resetBtn->setPosition({ 136.f, 26.f });
+    m_buttonMenu->addChild(resetBtn);
+
+    auto doneSpr = ButtonSprite::create("Save & Close", "goldFont.fnt", "GJ_button_01.png", 0.74f);
+    doneSpr->setScale(0.72f);
+    auto doneBtn = CCMenuItemExt::createSpriteExtra(doneSpr, [this](CCMenuItemSpriteExtra*) {
+        this->saveConfig();
+        this->onClose(nullptr);
+    });
+    doneBtn->setPosition({ 314.f, 26.f });
+    m_buttonMenu->addChild(doneBtn);
+
+    rebuildContent();
+    return true;
+}
+
+void LevelCustomizePopup::saveConfig() {
+    m_cfg.displayName = m_displayName;
+    GlobalStudioManager::get().setLevelConfig(m_levelKey, m_cfg);
+    if (m_onSaved) m_onSaved();
+}
+
+void LevelCustomizePopup::rebuildContent() {
+    if (m_tabMenu) {
+        m_tabMenu->removeAllChildren();
+        auto t0 = CCMenuItemExt::createSpriteExtra(
+            createTabPill("Player Icons", m_tab == 0, 145.f),
+            [this](CCMenuItemSpriteExtra*) { m_tab = 0; this->rebuildContent(); }
+        );
+        t0->setPosition({ -82.f, 0.f });
+        m_tabMenu->addChild(t0);
+
+        auto t1 = CCMenuItemExt::createSpriteExtra(
+            createTabPill("World, Ground & Music", m_tab == 1, 165.f),
+            [this](CCMenuItemSpriteExtra*) { m_tab = 1; this->rebuildContent(); }
+        );
+        t1->setPosition({ 88.f, 0.f });
+        m_tabMenu->addChild(t1);
+    }
+
+    if (!m_contentHost) return;
+    m_contentHost->removeAllChildren();
+
+    if (m_tab == 0) {
+        buildIconsTab();
+    } else {
+        buildWorldTab();
+    }
+}
+
+void LevelCustomizePopup::buildIconsTab() {
+    auto info = CCLabelBMFont::create(
+        "Replace any gamemode icon with a custom picture, size, or color!",
+        "chatFont.fnt"
+    );
+    info->setScale(0.60f);
+    info->setColor({ 180, 235, 255 });
+    info->setPosition({ m_size.width / 2.f, m_size.height - 74.f });
+    m_contentHost->addChild(info);
+
+    auto boxBg = makeDarkBox({ 416.f, 168.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 132.f });
+    m_contentHost->addChild(boxBg, 1);
+
+    auto scroll = createSmoothScroll({ 404.f, 158.f }, { 20.f, 53.f }, m_contentHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    struct ModeRow { char const* key; char const* name; char const* badgeFrame; };
+    std::vector<ModeRow> modes = {
+        { "cube",   "Cube Icon",   "gj_iconBtn_on_001.png" },
+        { "ship",   "Ship Icon",   "gj_shipBtn_on_001.png" },
+        { "ball",   "Ball Icon",   "gj_ballBtn_on_001.png" },
+        { "ufo",    "UFO Icon",    "gj_birdBtn_on_001.png" },
+        { "wave",   "Wave Icon",   "gj_dartBtn_on_001.png" },
+        { "robot",  "Robot Icon",  "gj_robotBtn_on_001.png" },
+        { "spider", "Spider Icon", "gj_spiderBtn_on_001.png" },
+        { "swing",  "Swing Icon",  "gj_swingBtn_on_001.png" },
+    };
+
+    float rowH = 38.f;
+    float totalH = std::max(158.f, static_cast<float>(modes.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < modes.size(); ++i) {
+        auto const& mr = modes[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+        std::string modeKey = mr.key;
+
+        PlayerIconOverride curOv;
+        bool hasOv = false;
+        if (auto it = m_cfg.iconOverrides.find(modeKey); it != m_cfg.iconOverrides.end() && it->second.isActive()) {
+            curOv = it->second;
+            hasOv = true;
+        }
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 34.f }, 140);
+        rowBg->setColor(hasOv ? ccColor3B{ 30, 66, 56 } : ccColor3B{ 35, 42, 68 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        // Preview icon (custom image if set, else vanilla gamemode icon)
+        CCSprite* prevSpr = nullptr;
+        if (!curOv.imageFile.empty()) {
+            prevSpr = UiOverrideManager::createSpriteFromImagePath(
+                GlobalStudioManager::get().getLevelAssetsDir() / curOv.imageFile
+            );
+        }
+        if (!prevSpr) {
+            prevSpr = createVanillaSpriteFrame(mr.badgeFrame);
+        }
+        if (prevSpr) {
+            limitNodeSize(prevSpr, { 24.f, 24.f }, 1.f, 0.1f);
+            if (curOv.useTint) prevSpr->setColor(curOv.tintColor);
+            prevSpr->setPosition({ 24.f, y });
+            scroll->m_contentLayer->addChild(prevSpr, 2);
+        }
+
+        auto nameLbl = CCLabelBMFont::create(mr.name, "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->limitLabelWidth(100.f, 0.36f, 0.14f);
+        nameLbl->setPosition({ 44.f, y + 6.f });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        std::string st = !curOv.imageFile.empty()
+            ? fmt::format("Custom Pic ({}%)", static_cast<int>(std::lround(curOv.scale * 100.f)))
+            : (curOv.useTint ? "Tinted" : "Vanilla");
+        auto stLbl = CCLabelBMFont::create(st.c_str(), "chatFont.fnt");
+        stLbl->setAnchorPoint({ 0.f, 0.5f });
+        stLbl->setColor(hasOv ? ccColor3B{ 130, 255, 175 } : ccColor3B{ 185, 195, 215 });
+        stLbl->setScale(0.55f);
+        stLbl->setPosition({ 44.f, y - 7.f });
+        scroll->m_contentLayer->addChild(stLbl, 2);
+
+        // Pick Pic button
+        auto picSpr = ButtonSprite::create("Pick Pic", "goldFont.fnt", "GJ_button_01.png", 0.62f);
+        picSpr->setScale(0.52f);
+        auto picBtn = CCMenuItemExt::createSpriteExtra(picSpr, [this, modeKey](CCMenuItemSpriteExtra*) {
+            file::FilePickOptions opts;
+            opts.filters.push_back({ "Images (PNG, JPG)", { "*.png", "*.jpg", "*.jpeg" } });
+            m_pickTask.spawn(
+                file::pick(file::PickMode::OpenFile, opts),
+                [this, modeKey](file::PickResult res) {
+                    if (!res) return;
+                    auto opt = res.unwrap();
+                    if (!opt) return;
+                    auto imp = GlobalStudioManager::get().importLevelAssetImage(m_levelKey + "_" + modeKey, *opt);
+                    if (!imp) {
+                        Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show();
+                        return;
+                    }
+                    auto& io = m_cfg.iconOverrides[modeKey];
+                    io.imageFile = imp.unwrap();
+                    this->saveConfig();
+                    Notification::create(fmt::format("Set custom {} picture!", modeKey), NotificationIcon::Success)->show();
+                    this->rebuildContent();
+                }
+            );
+        });
+        picBtn->setPosition({ innerW - 180.f, y });
+        menu->addChild(picBtn);
+
+        // Size - / + buttons
+        auto minusSpr = ButtonSprite::create("-", "goldFont.fnt", "GJ_button_04.png", 0.7f);
+        minusSpr->setScale(0.48f);
+        auto minusBtn = CCMenuItemExt::createSpriteExtra(minusSpr, [this, modeKey](CCMenuItemSpriteExtra*) {
+            auto& io = m_cfg.iconOverrides[modeKey];
+            io.scale = std::max(0.30f, io.scale - 0.15f);
+            this->saveConfig();
+            this->rebuildContent();
+        });
+        minusBtn->setPosition({ innerW - 130.f, y });
+        menu->addChild(minusBtn);
+
+        auto plusSpr = ButtonSprite::create("+", "goldFont.fnt", "GJ_button_04.png", 0.7f);
+        plusSpr->setScale(0.48f);
+        auto plusBtn = CCMenuItemExt::createSpriteExtra(plusSpr, [this, modeKey](CCMenuItemSpriteExtra*) {
+            auto& io = m_cfg.iconOverrides[modeKey];
+            io.scale = std::min(2.50f, io.scale + 0.15f);
+            this->saveConfig();
+            this->rebuildContent();
+        });
+        plusBtn->setPosition({ innerW - 104.f, y });
+        menu->addChild(plusBtn);
+
+        // Tint button
+        auto tintSpr = ButtonSprite::create("Tint", "goldFont.fnt", "GJ_button_05.png", 0.62f);
+        tintSpr->setScale(0.50f);
+        auto tintBtn = CCMenuItemExt::createSpriteExtra(tintSpr, [this, modeKey](CCMenuItemSpriteExtra*) {
+            ccColor3B startCol = { 255, 255, 255 };
+            if (auto it = m_cfg.iconOverrides.find(modeKey); it != m_cfg.iconOverrides.end()) {
+                startCol = it->second.tintColor;
+            }
+            auto cp = ColorPickPopup::create(startCol);
+            cp->setCallback([this, modeKey](ccColor4B const& chosen) {
+                auto& io = m_cfg.iconOverrides[modeKey];
+                io.useTint = true;
+                io.tintColor = to3B(chosen);
+                this->saveConfig();
+                this->rebuildContent();
+            });
+            cp->show();
+        });
+        tintBtn->setPosition({ innerW - 64.f, y });
+        menu->addChild(tintBtn);
+
+        // Reset button
+        if (hasOv) {
+            auto rstSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+            rstSpr->setScale(0.48f);
+            auto rstBtn = CCMenuItemExt::createSpriteExtra(rstSpr, [this, modeKey](CCMenuItemSpriteExtra*) {
+                m_cfg.iconOverrides.erase(modeKey);
+                this->saveConfig();
+                this->rebuildContent();
+            });
+            rstBtn->setPosition({ innerW - 22.f, y });
+            menu->addChild(rstBtn);
+        }
+    }
+
+    scroll->moveToTop();
+}
+
+void LevelCustomizePopup::buildWorldTab() {
+    auto panel = makeDarkBox({ 416.f, 174.f }, 110);
+    panel->setPosition({ m_size.width / 2.f, 134.f });
+    m_contentHost->addChild(panel, 1);
+
+    auto menu = CCMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    m_contentHost->addChild(menu, 4);
+
+    // Row 1: Hide Ground & Hide Background checkboxes
+    auto hideGroundToggle = CCMenuItemExt::createTogglerWithStandardSprites(0.70f, [this](CCMenuItemToggler* t) {
+        m_cfg.hideGround = !t->isToggled();
+        this->saveConfig();
+    });
+    hideGroundToggle->toggle(m_cfg.hideGround);
+    hideGroundToggle->setPosition({ 44.f, 200.f });
+    menu->addChild(hideGroundToggle);
+
+    auto hgLbl = CCLabelBMFont::create("Hide Ground", "bigFont.fnt");
+    hgLbl->setScale(0.42f);
+    hgLbl->setAnchorPoint({ 0.f, 0.5f });
+    hgLbl->setPosition({ 64.f, 200.f });
+    m_contentHost->addChild(hgLbl, 2);
+
+    auto hideBgToggle = CCMenuItemExt::createTogglerWithStandardSprites(0.70f, [this](CCMenuItemToggler* t) {
+        m_cfg.hideBackground = !t->isToggled();
+        this->saveConfig();
+    });
+    hideBgToggle->toggle(m_cfg.hideBackground);
+    hideBgToggle->setPosition({ 240.f, 200.f });
+    menu->addChild(hideBgToggle);
+
+    auto hbLbl = CCLabelBMFont::create("Hide Background", "bigFont.fnt");
+    hbLbl->setScale(0.42f);
+    hbLbl->setAnchorPoint({ 0.f, 0.5f });
+    hbLbl->setPosition({ 260.f, 200.f });
+    m_contentHost->addChild(hbLbl, 2);
+
+    // Row 2: Custom Level Background
+    auto bgTitle = CCLabelBMFont::create("Background:", "goldFont.fnt");
+    bgTitle->setScale(0.50f);
+    bgTitle->setAnchorPoint({ 0.f, 0.5f });
+    bgTitle->setPosition({ 34.f, 160.f });
+    m_contentHost->addChild(bgTitle, 2);
+
+    std::string bgStatus = !m_cfg.customBgImage.empty() ? "Custom Image" : (m_cfg.useBgTint ? "Custom Tint" : "Vanilla");
+    auto bgStLbl = CCLabelBMFont::create(bgStatus.c_str(), "chatFont.fnt");
+    bgStLbl->setScale(0.60f);
+    bgStLbl->setColor({ 155, 240, 255 });
+    bgStLbl->setAnchorPoint({ 0.f, 0.5f });
+    bgStLbl->setPosition({ 124.f, 160.f });
+    m_contentHost->addChild(bgStLbl, 2);
+
+    auto bgPicSpr = ButtonSprite::create("Pick Pic", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+    bgPicSpr->setScale(0.58f);
+    auto bgPicBtn = CCMenuItemExt::createSpriteExtra(bgPicSpr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "Images (PNG, JPG)", { "*.png", "*.jpg", "*.jpeg" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto imp = GlobalStudioManager::get().importLevelAssetImage(m_levelKey + "_bg", *res.unwrap());
+            if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+            m_cfg.customBgImage = imp.unwrap();
+            m_cfg.hideBackground = false;
+            this->saveConfig();
+            this->rebuildContent();
+        });
+    });
+    bgPicBtn->setPosition({ 274.f, 160.f });
+    menu->addChild(bgPicBtn);
+
+    auto bgTintSpr = ButtonSprite::create("Tint", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+    bgTintSpr->setScale(0.56f);
+    auto bgTintBtn = CCMenuItemExt::createSpriteExtra(bgTintSpr, [this](CCMenuItemSpriteExtra*) {
+        auto cp = ColorPickPopup::create(m_cfg.bgTint);
+        cp->setCallback([this](ccColor4B const& c) {
+            m_cfg.useBgTint = true;
+            m_cfg.bgTint = to3B(c);
+            this->saveConfig();
+            this->rebuildContent();
+        });
+        cp->show();
+    });
+    bgTintBtn->setPosition({ 340.f, 160.f });
+    menu->addChild(bgTintBtn);
+
+    auto bgRstSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+    bgRstSpr->setScale(0.54f);
+    auto bgRstBtn = CCMenuItemExt::createSpriteExtra(bgRstSpr, [this](CCMenuItemSpriteExtra*) {
+        m_cfg.customBgImage.clear();
+        m_cfg.useBgTint = false;
+        this->saveConfig();
+        this->rebuildContent();
+    });
+    bgRstBtn->setPosition({ 396.f, 160.f });
+    menu->addChild(bgRstBtn);
+
+    // Row 3: Custom Level Ground
+    auto grTitle = CCLabelBMFont::create("Ground:", "goldFont.fnt");
+    grTitle->setScale(0.50f);
+    grTitle->setAnchorPoint({ 0.f, 0.5f });
+    grTitle->setPosition({ 34.f, 120.f });
+    m_contentHost->addChild(grTitle, 2);
+
+    std::string grStatus = !m_cfg.customGroundImage.empty() ? "Custom Texture" : (m_cfg.useGroundTint ? "Custom Tint" : "Vanilla");
+    auto grStLbl = CCLabelBMFont::create(grStatus.c_str(), "chatFont.fnt");
+    grStLbl->setScale(0.60f);
+    grStLbl->setColor({ 155, 240, 255 });
+    grStLbl->setAnchorPoint({ 0.f, 0.5f });
+    grStLbl->setPosition({ 124.f, 120.f });
+    m_contentHost->addChild(grStLbl, 2);
+
+    auto grPicSpr = ButtonSprite::create("Pick Pic", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+    grPicSpr->setScale(0.58f);
+    auto grPicBtn = CCMenuItemExt::createSpriteExtra(grPicSpr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "Images (PNG, JPG)", { "*.png", "*.jpg", "*.jpeg" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto imp = GlobalStudioManager::get().importLevelAssetImage(m_levelKey + "_ground", *res.unwrap());
+            if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+            m_cfg.customGroundImage = imp.unwrap();
+            m_cfg.hideGround = false;
+            this->saveConfig();
+            this->rebuildContent();
+        });
+    });
+    grPicBtn->setPosition({ 274.f, 120.f });
+    menu->addChild(grPicBtn);
+
+    auto grTintSpr = ButtonSprite::create("Tint", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+    grTintSpr->setScale(0.56f);
+    auto grTintBtn = CCMenuItemExt::createSpriteExtra(grTintSpr, [this](CCMenuItemSpriteExtra*) {
+        auto cp = ColorPickPopup::create(m_cfg.groundTint);
+        cp->setCallback([this](ccColor4B const& c) {
+            m_cfg.useGroundTint = true;
+            m_cfg.groundTint = to3B(c);
+            this->saveConfig();
+            this->rebuildContent();
+        });
+        cp->show();
+    });
+    grTintBtn->setPosition({ 340.f, 120.f });
+    menu->addChild(grTintBtn);
+
+    auto grRstSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+    grRstSpr->setScale(0.54f);
+    auto grRstBtn = CCMenuItemExt::createSpriteExtra(grRstSpr, [this](CCMenuItemSpriteExtra*) {
+        m_cfg.customGroundImage.clear();
+        m_cfg.useGroundTint = false;
+        this->saveConfig();
+        this->rebuildContent();
+    });
+    grRstBtn->setPosition({ 396.f, 120.f });
+    menu->addChild(grRstBtn);
+
+    // Row 4: Custom Level Music (MP3 / Downloaded Songs / Jukebox!)
+    auto musTitle = CCLabelBMFont::create("Level Music:", "goldFont.fnt");
+    musTitle->setScale(0.50f);
+    musTitle->setAnchorPoint({ 0.f, 0.5f });
+    musTitle->setPosition({ 34.f, 78.f });
+    m_contentHost->addChild(musTitle, 2);
+
+    std::string musStatus = m_cfg.customMusicPath.empty() ? "Vanilla Level Song" : m_cfg.customMusicName;
+    auto musStLbl = CCLabelBMFont::create(musStatus.c_str(), "chatFont.fnt");
+    musStLbl->limitLabelWidth(135.f, 0.58f, 0.22f);
+    musStLbl->setColor(m_cfg.customMusicPath.empty() ? ccColor3B{ 200, 205, 220 } : ccColor3B{ 130, 255, 175 });
+    musStLbl->setAnchorPoint({ 0.f, 0.5f });
+    musStLbl->setPosition({ 124.f, 78.f });
+    m_contentHost->addChild(musStLbl, 2);
+
+    auto mp3Spr = ButtonSprite::create("MP3", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+    mp3Spr->setScale(0.56f);
+    auto mp3Btn = CCMenuItemExt::createSpriteExtra(mp3Spr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "Audio (MP3, OGG, WAV)", { "*.mp3", "*.ogg", "*.wav", "*.flac" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto imp = GlobalStudioManager::get().importAudioFile(m_levelKey, *res.unwrap());
+            if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+            auto ao = imp.unwrap();
+            m_cfg.customMusicPath = ao.sourcePath;
+            m_cfg.customMusicName = ao.displayName;
+            m_cfg.customMusicIsRelative = ao.isRelativeAudioFile;
+            this->saveConfig();
+            Notification::create("Set custom level music!", NotificationIcon::Success)->show();
+            this->rebuildContent();
+        });
+    });
+    mp3Btn->setPosition({ 274.f, 78.f });
+    menu->addChild(mp3Btn);
+
+    auto jbSpr = ButtonSprite::create("Songs/JB", "goldFont.fnt", "GJ_button_05.png", 0.62f);
+    jbSpr->setScale(0.52f);
+    auto jbBtn = CCMenuItemExt::createSpriteExtra(jbSpr, [this](CCMenuItemSpriteExtra*) {
+        SongPickerPopup::create("Pick Level Music", [this](DiscoveredSong const& ds) {
+            m_cfg.customMusicPath = ds.path;
+            m_cfg.customMusicName = ds.title;
+            m_cfg.customMusicIsRelative = false;
+            this->saveConfig();
+            Notification::create(fmt::format("Set level music to {}", ds.title), NotificationIcon::Success)->show();
+            this->rebuildContent();
+        })->show();
+    });
+    jbBtn->setPosition({ 338.f, 78.f });
+    menu->addChild(jbBtn);
+
+    auto musRstSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+    musRstSpr->setScale(0.52f);
+    auto musRstBtn = CCMenuItemExt::createSpriteExtra(musRstSpr, [this](CCMenuItemSpriteExtra*) {
+        m_cfg.customMusicPath.clear();
+        m_cfg.customMusicName.clear();
+        m_cfg.customMusicIsRelative = false;
+        this->saveConfig();
+        this->rebuildContent();
+    });
+    musRstBtn->setPosition({ 396.f, 78.f });
+    menu->addChild(musRstBtn);
+}
+
+// ============================================================================
+// GlobalStudioPopup (Main 5-Tab Global Texture Pack & Sync Studio!)
+// ============================================================================
+
+GlobalStudioPopup* GlobalStudioPopup::create(int initialTab, geode::Function<void()> onGlobalChanged) {
+    auto ret = new GlobalStudioPopup();
+    if (ret && ret->init(initialTab, std::move(onGlobalChanged))) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool GlobalStudioPopup::init(int initialTab, geode::Function<void()> onGlobalChanged) {
+    if (!Popup::init(468.f, 308.f, "GJ_square01.png")) return false;
+
+    m_tab = std::clamp(initialTab, 0, 4);
+    m_onGlobalChanged = std::move(onGlobalChanged);
+
+    this->setID("global-studio-popup"_spr);
+    this->setTitle("QuickUi Global Studio", "goldFont.fnt", 0.78f, 22.f);
+
+    m_tabMenu = CCMenu::create();
+    m_tabMenu->setPosition({ m_size.width / 2.f, m_size.height - 50.f });
+    m_mainLayer->addChild(m_tabMenu, 6);
+
+    m_bodyHost = CCNode::create();
+    m_bodyHost->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_bodyHost, 3);
+
+    rebuildTabs();
+    rebuildBody();
+    return true;
+}
+
+void GlobalStudioPopup::notifyChanged() {
+    if (m_onGlobalChanged) m_onGlobalChanged();
+}
+
+void GlobalStudioPopup::rebuildTabs() {
+    if (!m_tabMenu) return;
+    m_tabMenu->removeAllChildren();
+
+    char const* labels[5] = { "Icons", "Fonts", "Audio", "Levels", "Save & Sync" };
+    float widths[5] = { 74.f, 74.f, 74.f, 78.f, 108.f };
+    float xs[5] = { -164.f, -92.f, -20.f, 54.f, 144.f };
+
+    for (int i = 0; i < 5; ++i) {
+        auto btn = CCMenuItemExt::createSpriteExtra(
+            createTabPill(labels[i], m_tab == i, widths[i]),
+            [this, i](CCMenuItemSpriteExtra*) {
+                m_tab = i;
+                this->rebuildTabs();
+                this->rebuildBody();
+            }
+        );
+        btn->setPosition({ xs[i], 0.f });
+        m_tabMenu->addChild(btn);
+    }
+}
+
+void GlobalStudioPopup::rebuildBody() {
+    if (!m_bodyHost) return;
+    m_bodyHost->removeAllChildren();
+
+    switch (m_tab) {
+        case 0: buildIconsTab(); break;
+        case 1: buildFontsTab(); break;
+        case 2: buildAudioTab(); break;
+        case 3: buildLevelsTab(); break;
+        case 4: buildSaveSyncTab(); break;
+        default: buildIconsTab(); break;
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Tab 0: Global Icons & Difficulty Faces
+// ----------------------------------------------------------------------------
+
+void GlobalStudioPopup::buildIconsTab() {
+    // Sub-category bar + Custom Frame Name box
+    auto catMenu = CCMenu::create();
+    catMenu->setPosition({ 0.f, 0.f });
+    m_bodyHost->addChild(catMenu, 5);
+
+    char const* cats[3] = { "Difficulty Faces", "Coins & UI", "Gameplay" };
+    float catXs[3] = { 82.f, 184.f, 272.f };
+    float catWs[3] = { 112.f, 92.f, 84.f };
+
+    for (int c = 0; c < 3; ++c) {
+        auto spr = ButtonSprite::create(
+            cats[c],
+            static_cast<int>(catWs[c]),
+            true,
+            "goldFont.fnt",
+            m_iconCat == c ? "GJ_button_01.png" : "GJ_button_04.png",
+            24.f,
+            0.64f
+        );
+        spr->setScale(0.72f);
+        auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, c](CCMenuItemSpriteExtra*) {
+            m_iconCat = c;
+            this->rebuildBody();
+        });
+        btn->setPosition({ catXs[c], m_size.height - 78.f });
+        catMenu->addChild(btn);
+    }
+
+    // Custom Sprite Frame input (replace ANY GD sprite frame by name!)
+    auto customInput = TextInput::create(106.f, "Any frame.png", "chatFont.fnt");
+    customInput->setScale(0.74f);
+    customInput->setString(m_customFrameInput);
+    customInput->setPosition({ 358.f, m_size.height - 78.f });
+    customInput->setCallback([this](std::string const& v) { m_customFrameInput = v; });
+    m_bodyHost->addChild(customInput, 4);
+
+    auto pickAnySpr = ButtonSprite::create("Set", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+    pickAnySpr->setScale(0.56f);
+    auto pickAnyBtn = CCMenuItemExt::createSpriteExtra(pickAnySpr, [this](CCMenuItemSpriteExtra*) {
+        std::string fn = m_customFrameInput;
+        if (fn.empty()) {
+            Notification::create("Type a GD sprite frame name first (e.g. spike_01_001.png)", NotificationIcon::Warning)->show();
+            return;
+        }
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "Images (PNG, JPG)", { "*.png", "*.jpg", "*.jpeg" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this, fn](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto imp = GlobalStudioManager::get().importGlobalSpriteImage(fn, *res.unwrap());
+            if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+            GlobalSpriteOverride ov;
+            ov.imageFile = imp.unwrap();
+            GlobalStudioManager::get().setSpriteOverride(fn, ov, true);
+            Notification::create(fmt::format("Replaced {} globally!", fn), NotificationIcon::Success)->show();
+            this->notifyChanged();
+            this->rebuildBody();
+        });
+    });
+    pickAnyBtn->setPosition({ 428.f, m_size.height - 78.f });
+    catMenu->addChild(pickAnyBtn);
+
+    auto boxBg = makeDarkBox({ 434.f, 198.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 114.f });
+    m_bodyHost->addChild(boxBg, 1);
+
+    auto scroll = createSmoothScroll({ 422.f, 188.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    std::string targetCat = (m_iconCat == 0) ? "difficulty" : ((m_iconCat == 1) ? "currency" : "gameplay");
+    std::vector<GlobalSpritePreset> items;
+    for (auto const& p : GlobalStudioManager::getSpritePresets()) {
+        if (p.category == targetCat) items.push_back(p);
+    }
+
+    int cols = 2;
+    int rows = static_cast<int>((items.size() + cols - 1) / cols);
+    float cellW = (innerW - 14.f) / 2.f;
+    float cellH = 48.f;
+    float totalH = std::max(188.f, static_cast<float>(rows) * cellH + 8.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < items.size(); ++i) {
+        int col = static_cast<int>(i % cols);
+        int row = static_cast<int>(i / cols);
+        float cx = (col == 0) ? (cellW * 0.5f + 4.f) : (cellW * 1.5f + 10.f);
+        float cy = totalH - (static_cast<float>(row) + 0.5f) * cellH - 4.f;
+
+        auto const& p = items[i];
+        auto ovOpt = GlobalStudioManager::get().getSpriteOverride(p.frameName);
+        bool active = ovOpt.has_value() && ovOpt->isActive();
+
+        auto cardBg = makeDarkBox({ cellW - 4.f, cellH - 5.f }, 140);
+        cardBg->setColor(active ? ccColor3B{ 26, 68, 54 } : ccColor3B{ 35, 42, 68 });
+        cardBg->setPosition({ cx, cy });
+        scroll->m_contentLayer->addChild(cardBg, -1);
+
+        // Left: Vanilla icon (or replaced icon!)
+        CCSprite* iconSpr = nullptr;
+        if (active && !ovOpt->imageFile.empty()) {
+            iconSpr = UiOverrideManager::createSpriteFromImagePath(
+                GlobalStudioManager::get().getGlobalSpritesDir() / ovOpt->imageFile
+            );
+        }
+        if (!iconSpr) {
+            iconSpr = createVanillaSpriteFrame(p.frameName);
+        }
+        if (iconSpr) {
+            limitNodeSize(iconSpr, { 30.f, 30.f }, 1.f, 0.1f);
+            iconSpr->setPosition({ cx - cellW * 0.5f + 22.f, cy });
+            scroll->m_contentLayer->addChild(iconSpr, 2);
+        }
+
+        auto nameLbl = CCLabelBMFont::create(p.displayName.c_str(), "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->limitLabelWidth(94.f, 0.34f, 0.13f);
+        nameLbl->setPosition({ cx - cellW * 0.5f + 42.f, cy + 8.f });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        auto stLbl = CCLabelBMFont::create(active ? "Replaced Globally!" : "Vanilla", "chatFont.fnt");
+        stLbl->setAnchorPoint({ 0.f, 0.5f });
+        stLbl->setColor(active ? ccColor3B{ 125, 255, 175 } : ccColor3B{ 185, 195, 215 });
+        stLbl->setScale(0.50f);
+        stLbl->setPosition({ cx - cellW * 0.5f + 42.f, cy - 8.f });
+        scroll->m_contentLayer->addChild(stLbl, 2);
+
+        std::string frameName = p.frameName;
+        std::string dispName = p.displayName;
+        auto picSpr = ButtonSprite::create("Pic", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+        picSpr->setScale(0.50f);
+        auto picBtn = CCMenuItemExt::createSpriteExtra(picSpr, [this, frameName, dispName](CCMenuItemSpriteExtra*) {
+            file::FilePickOptions opts;
+            opts.filters.push_back({ "Images (PNG, JPG)", { "*.png", "*.jpg", "*.jpeg" } });
+            m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this, frameName, dispName](file::PickResult res) {
+                if (!res || !res.unwrap()) return;
+                auto imp = GlobalStudioManager::get().importGlobalSpriteImage(frameName, *res.unwrap());
+                if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+                GlobalSpriteOverride ov;
+                ov.imageFile = imp.unwrap();
+                GlobalStudioManager::get().setSpriteOverride(frameName, ov, true);
+                Notification::create(fmt::format("Replaced {} everywhere in GD!", dispName), NotificationIcon::Success)->show();
+                this->notifyChanged();
+                this->rebuildBody();
+            });
+        });
+        picBtn->setPosition({ cx + cellW * 0.5f - (active ? 50.f : 26.f), cy });
+        menu->addChild(picBtn);
+
+        if (active) {
+            auto xSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+            xSpr->setScale(0.46f);
+            auto xBtn = CCMenuItemExt::createSpriteExtra(xSpr, [this, frameName, dispName](CCMenuItemSpriteExtra*) {
+                GlobalStudioManager::get().removeSpriteOverride(frameName, true);
+                Notification::create(fmt::format("Restored {} to vanilla", dispName), NotificationIcon::Success)->show();
+                this->notifyChanged();
+                this->rebuildBody();
+            });
+            xBtn->setPosition({ cx + cellW * 0.5f - 18.f, cy });
+            menu->addChild(xBtn);
+        }
+    }
+
+    scroll->moveToTop();
+}
+
+// ----------------------------------------------------------------------------
+// Tab 1: Global Game Fonts + Upload Custom Font (.ttf / .otf / .fnt)
+// ----------------------------------------------------------------------------
+
+void GlobalStudioPopup::buildFontsTab() {
+    auto topMenu = CCMenu::create();
+    topMenu->setPosition({ 0.f, 0.f });
+    m_bodyHost->addChild(topMenu, 5);
+
+    // 3 Global Font Slot buttons
+    char const* slotNames[3] = { "Main Font", "Gold Font", "Chat Font" };
+    float slotXs[3] = { 74.f, 164.f, 254.f };
+    for (int s = 0; s < 3; ++s) {
+        auto spr = ButtonSprite::create(
+            slotNames[s],
+            82,
+            true,
+            "goldFont.fnt",
+            m_fontSlot == s ? "GJ_button_01.png" : "GJ_button_04.png",
+            24.f,
+            0.66f
+        );
+        spr->setScale(0.74f);
+        auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, s](CCMenuItemSpriteExtra*) {
+            m_fontSlot = s;
+            this->rebuildBody();
+        });
+        btn->setPosition({ slotXs[s], m_size.height - 78.f });
+        topMenu->addChild(btn);
+    }
+
+    // Upload Custom Font (.ttf / .otf / .fnt) button!
+    auto upSpr = ButtonSprite::create("+ Upload Font", "goldFont.fnt", "GJ_button_03.png", 0.68f);
+    upSpr->setScale(0.64f);
+    auto upBtn = CCMenuItemExt::createSpriteExtra(upSpr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "Fonts (TTF, OTF, FNT)", { "*.ttf", "*.otf", "*.fnt" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto imp = GlobalStudioManager::get().importCustomFont(*res.unwrap());
+            if (!imp) {
+                Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show();
+                return;
+            }
+            auto entry = imp.unwrap();
+            // Auto-assign to currently selected slot!
+            if (m_fontSlot == 0) GlobalStudioManager::get().setGlobalMainFont(entry.id);
+            else if (m_fontSlot == 1) GlobalStudioManager::get().setGlobalGoldFont(entry.id);
+            else GlobalStudioManager::get().setGlobalChatFont(entry.id);
+
+            Notification::create(
+                fmt::format("Baked & applied custom font '{}'!", entry.name),
+                NotificationIcon::Success
+            )->show();
+            this->notifyChanged();
+            this->rebuildBody();
+        });
+    });
+    upBtn->setPosition({ 378.f, m_size.height - 78.f });
+    topMenu->addChild(upBtn);
+
+    // Current slot status + Reset Slot button
+    std::string curVal = (m_fontSlot == 0)
+        ? GlobalStudioManager::get().getGlobalMainFont()
+        : ((m_fontSlot == 1) ? GlobalStudioManager::get().getGlobalGoldFont() : GlobalStudioManager::get().getGlobalChatFont());
+
+    std::string shownCur = curVal.empty() ? "Default Vanilla GD Font" : curVal;
+    if (shownCur.starts_with("custom_font::")) shownCur = "Custom: " + shownCur.substr(13);
+
+    auto curLbl = CCLabelBMFont::create(
+        fmt::format("Active {}: {}", slotNames[m_fontSlot], shownCur).c_str(),
+        "chatFont.fnt"
+    );
+    curLbl->setAnchorPoint({ 0.f, 0.5f });
+    curLbl->setColor({ 145, 255, 185 });
+    curLbl->limitLabelWidth(330.f, 0.60f, 0.25f);
+    curLbl->setPosition({ 24.f, m_size.height - 102.f });
+    m_bodyHost->addChild(curLbl, 2);
+
+    auto rstSpr = ButtonSprite::create("Reset Slot", "goldFont.fnt", "GJ_button_06.png", 0.62f);
+    rstSpr->setScale(0.54f);
+    auto rstBtn = CCMenuItemExt::createSpriteExtra(rstSpr, [this](CCMenuItemSpriteExtra*) {
+        if (m_fontSlot == 0) GlobalStudioManager::get().setGlobalMainFont("");
+        else if (m_fontSlot == 1) GlobalStudioManager::get().setGlobalGoldFont("");
+        else GlobalStudioManager::get().setGlobalChatFont("");
+        Notification::create("Reset font slot to default! Re-enter menus to see full refresh.", NotificationIcon::Success)->show();
+        this->notifyChanged();
+        this->rebuildBody();
+    });
+    rstBtn->setPosition({ 404.f, m_size.height - 102.f });
+    topMenu->addChild(rstBtn);
+
+    auto boxBg = makeDarkBox({ 434.f, 174.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 102.f });
+    m_bodyHost->addChild(boxBg, 1);
+
+    auto scroll = createSmoothScroll({ 422.f, 164.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    struct FontChoice { std::string id; std::string label; bool isCustom; };
+    std::vector<FontChoice> allFonts;
+    for (auto const& cf : GlobalStudioManager::get().getCustomFonts()) {
+        allFonts.push_back({ cf.id, "[Custom] " + cf.name, true });
+    }
+    for (auto const& fp : CustomContentManager::getGdFontPresets()) {
+        allFonts.push_back({ fp.id, fp.label, false });
+    }
+
+    float rowH = 30.f;
+    float totalH = std::max(164.f, static_cast<float>(allFonts.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < allFonts.size(); ++i) {
+        auto const& fc = allFonts[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+        bool isSelected = (!curVal.empty() && curVal == fc.id);
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 26.f }, 140);
+        if (isSelected) rowBg->setColor({ 30, 82, 54 });
+        else if (fc.isCustom) rowBg->setColor({ 28, 62, 76 });
+        else rowBg->setColor({ 36, 42, 68 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        std::string resolved = GlobalStudioManager::get().resolveFontPath(fc.id);
+        CCLabelBMFont* sample = nullptr;
+        {
+            GlobalStudioManager::FontHookBypassGuard guard;
+            sample = CCLabelBMFont::create(fc.label.c_str(), resolved.c_str());
+            if (!sample) sample = CCLabelBMFont::create(fc.label.c_str(), "bigFont.fnt");
+        }
+        if (sample) {
+            sample->setAnchorPoint({ 0.f, 0.5f });
+            if (fc.isCustom) sample->setColor({ 140, 255, 255 });
+            sample->limitLabelWidth(245.f, 0.44f, 0.14f);
+            sample->setPosition({ 14.f, y });
+            scroll->m_contentLayer->addChild(sample, 2);
+        }
+
+        std::string fontId = fc.id;
+        std::string fontName = fc.label;
+        auto useSpr = ButtonSprite::create(isSelected ? "Active" : "Apply", "goldFont.fnt", isSelected ? "GJ_button_02.png" : "GJ_button_01.png", 0.65f);
+        useSpr->setScale(0.52f);
+        auto useBtn = CCMenuItemExt::createSpriteExtra(useSpr, [this, fontId, fontName](CCMenuItemSpriteExtra*) {
+            if (m_fontSlot == 0) GlobalStudioManager::get().setGlobalMainFont(fontId);
+            else if (m_fontSlot == 1) GlobalStudioManager::get().setGlobalGoldFont(fontId);
+            else GlobalStudioManager::get().setGlobalChatFont(fontId);
+            Notification::create(fmt::format("Applied {} globally!", fontName), NotificationIcon::Success)->show();
+            this->notifyChanged();
+            this->rebuildBody();
+        });
+        useBtn->setPosition({ innerW - (fc.isCustom ? 72.f : 40.f), y });
+        menu->addChild(useBtn);
+
+        if (fc.isCustom) {
+            auto delSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+            delSpr->setScale(0.46f);
+            auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, fontId](CCMenuItemSpriteExtra*) {
+                GlobalStudioManager::get().removeCustomFont(fontId);
+                Notification::create("Deleted custom font", NotificationIcon::Info)->show();
+                this->rebuildBody();
+            });
+            delBtn->setPosition({ innerW - 24.f, y });
+            menu->addChild(delBtn);
+        }
+    }
+
+    scroll->moveToTop();
+}
+
+// ----------------------------------------------------------------------------
+// Tab 2: Global Music & Audio (.mp3/.ogg/.wav, Downloaded Songs, Jukebox)
+// ----------------------------------------------------------------------------
+
+void GlobalStudioPopup::buildAudioTab() {
+    std::string jbNote = GlobalStudioManager::isJukeboxLoaded()
+        ? "Jukebox Mod Detected! Pick .mp3/.ogg/.wav, Downloaded Songs, or Jukebox NONGs."
+        : "Upload .mp3/.ogg/.wav files, or pick In-Game Downloaded Songs (or install Jukebox for NONGs).";
+    auto hint = CCLabelBMFont::create(jbNote.c_str(), "chatFont.fnt");
+    hint->limitLabelWidth(432.f, 0.58f, 0.22f);
+    hint->setColor(GlobalStudioManager::isJukeboxLoaded() ? ccColor3B{ 130, 255, 175 } : ccColor3B{ 185, 225, 255 });
+    hint->setPosition({ m_size.width / 2.f, m_size.height - 76.f });
+    m_bodyHost->addChild(hint);
+
+    auto boxBg = makeDarkBox({ 434.f, 200.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 114.f });
+    m_bodyHost->addChild(boxBg, 1);
+
+    auto scroll = createSmoothScroll({ 422.f, 190.f }, { 20.f, 19.f }, m_bodyHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    struct AudioSlot { char const* key; char const* name; };
+    std::vector<AudioSlot> slots = {
+        { "menuLoop.mp3",     "Main Menu Music" },
+        { "StayInsideMe.mp3", "Practice Mode Music" },
+        { "shop.mp3",         "Shop Music" },
+        { "secretLoop.mp3",   "Vault Music" },
+        { "secretLoop02.mp3", "Treasure Room Music" },
+    };
+
+    float rowH = 46.f;
+    float totalH = std::max(190.f, static_cast<float>(slots.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < slots.size(); ++i) {
+        auto const& sl = slots[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+        std::string slotKey = sl.key;
+        std::string slotName = sl.name;
+
+        auto ovOpt = GlobalStudioManager::get().getAudioOverride(slotKey);
+        bool active = ovOpt.has_value() && ovOpt->isActive();
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 40.f }, 140);
+        rowBg->setColor(active ? ccColor3B{ 26, 68, 54 } : ccColor3B{ 35, 42, 68 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        auto nameLbl = CCLabelBMFont::create(slotName.c_str(), "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->limitLabelWidth(175.f, 0.36f, 0.14f);
+        nameLbl->setPosition({ 14.f, y + 8.f });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        std::string sub = active
+            ? fmt::format("[{}] {}", ovOpt->sourceType, ovOpt->displayName)
+            : "Vanilla Geometry Dash Track";
+        auto subLbl = CCLabelBMFont::create(sub.c_str(), "chatFont.fnt");
+        subLbl->setAnchorPoint({ 0.f, 0.5f });
+        subLbl->setColor(active ? ccColor3B{ 130, 255, 175 } : ccColor3B{ 185, 195, 215 });
+        subLbl->limitLabelWidth(175.f, 0.54f, 0.20f);
+        subLbl->setPosition({ 14.f, y - 8.f });
+        scroll->m_contentLayer->addChild(subLbl, 2);
+
+        // Upload MP3/OGG/WAV
+        auto upSpr = ButtonSprite::create("MP3", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+        upSpr->setScale(0.54f);
+        auto upBtn = CCMenuItemExt::createSpriteExtra(upSpr, [this, slotKey, slotName](CCMenuItemSpriteExtra*) {
+            file::FilePickOptions opts;
+            opts.filters.push_back({ "Audio Files (MP3, OGG, WAV)", { "*.mp3", "*.ogg", "*.wav", "*.flac" } });
+            m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this, slotKey, slotName](file::PickResult res) {
+                if (!res || !res.unwrap()) return;
+                auto imp = GlobalStudioManager::get().importAudioFile(slotKey, *res.unwrap());
+                if (!imp) { Notification::create(imp.unwrapErr(), NotificationIcon::Error)->show(); return; }
+                GlobalStudioManager::get().setAudioOverride(slotKey, imp.unwrap());
+                if (slotKey == "menuLoop.mp3") {
+                    if (auto gm = GameManager::sharedState()) gm->fadeInMenuMusic();
+                }
+                Notification::create(fmt::format("Updated {}!", slotName), NotificationIcon::Success)->show();
+                this->rebuildBody();
+            });
+        });
+        upBtn->setPosition({ innerW - 166.f, y });
+        menu->addChild(upBtn);
+
+        // Pick Downloaded Song / Jukebox NONG
+        auto pickSpr = ButtonSprite::create("Songs/JB", "goldFont.fnt", "GJ_button_05.png", 0.62f);
+        pickSpr->setScale(0.50f);
+        auto pickBtn = CCMenuItemExt::createSpriteExtra(pickSpr, [this, slotKey, slotName](CCMenuItemSpriteExtra*) {
+            SongPickerPopup::create("Pick Track for " + slotName, [this, slotKey, slotName](DiscoveredSong const& ds) {
+                AudioOverride ao;
+                ao.sourcePath = ds.path;
+                ao.displayName = ds.title;
+                ao.sourceType = ds.source;
+                ao.isRelativeAudioFile = false;
+                GlobalStudioManager::get().setAudioOverride(slotKey, ao);
+                if (slotKey == "menuLoop.mp3") {
+                    if (auto gm = GameManager::sharedState()) gm->fadeInMenuMusic();
+                }
+                Notification::create(fmt::format("Set {} to {}", slotName, ds.title), NotificationIcon::Success)->show();
+                this->rebuildBody();
+            })->show();
+        });
+        pickBtn->setPosition({ innerW - 104.f, y });
+        menu->addChild(pickBtn);
+
+        // Test Play
+        auto playSpr = ButtonSprite::create("Play", "goldFont.fnt", "GJ_button_02.png", 0.62f);
+        playSpr->setScale(0.48f);
+        auto playBtn = CCMenuItemExt::createSpriteExtra(playSpr, [slotKey](CCMenuItemSpriteExtra*) {
+            if (auto fmod = FMODAudioEngine::sharedEngine()) {
+                fmod->playMusic(slotKey, true, 0.25f, 0);
+            }
+        });
+        playBtn->setPosition({ innerW - (active ? 52.f : 32.f), y });
+        menu->addChild(playBtn);
+
+        if (active) {
+            auto xSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+            xSpr->setScale(0.46f);
+            auto xBtn = CCMenuItemExt::createSpriteExtra(xSpr, [this, slotKey, slotName](CCMenuItemSpriteExtra*) {
+                GlobalStudioManager::get().removeAudioOverride(slotKey);
+                if (slotKey == "menuLoop.mp3") {
+                    if (auto gm = GameManager::sharedState()) gm->fadeInMenuMusic();
+                }
+                Notification::create(fmt::format("Reset {} to vanilla", slotName), NotificationIcon::Success)->show();
+                this->rebuildBody();
+            });
+            xBtn->setPosition({ innerW - 18.f, y });
+            menu->addChild(xBtn);
+        }
+    }
+
+    scroll->moveToTop();
+}
+
+// ----------------------------------------------------------------------------
+// Tab 3: Level Studio (All Levels Global + Official Levels + Any Online Level ID)
+// ----------------------------------------------------------------------------
+
+void GlobalStudioPopup::buildLevelsTab() {
+    auto topMenu = CCMenu::create();
+    topMenu->setPosition({ 0.f, 0.f });
+    m_bodyHost->addChild(topMenu, 5);
+
+    // Top row: Global All-Levels Texture Pack button + Online Level ID quick open
+    bool hasGlobal = GlobalStudioManager::get().getLevelConfig("global").has_value();
+    auto globSpr = ButtonSprite::create(
+        hasGlobal ? "All Levels Pack (Active)" : "All Levels (Global Pack)",
+        "goldFont.fnt",
+        hasGlobal ? "GJ_button_01.png" : "GJ_button_03.png",
+        0.68f
+    );
+    globSpr->setScale(0.60f);
+    auto globBtn = CCMenuItemExt::createSpriteExtra(globSpr, [this](CCMenuItemSpriteExtra*) {
+        LevelCustomizePopup::create("global", "All Levels (Global)", [this]() {
+            this->rebuildBody();
+        })->show();
+    });
+    globBtn->setPosition({ 116.f, m_size.height - 78.f });
+    topMenu->addChild(globBtn);
+
+    auto idInput = TextInput::create(116.f, "Online Level ID", "chatFont.fnt");
+    idInput->setScale(0.76f);
+    idInput->setString(m_levelIdInput);
+    idInput->setCommonFilter(CommonFilter::Uint);
+    idInput->setPosition({ 306.f, m_size.height - 78.f });
+    idInput->setCallback([this](std::string const& v) { m_levelIdInput = v; });
+    m_bodyHost->addChild(idInput, 4);
+
+    auto openIdSpr = ButtonSprite::create("Edit ID", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+    openIdSpr->setScale(0.56f);
+    auto openIdBtn = CCMenuItemExt::createSpriteExtra(openIdSpr, [this](CCMenuItemSpriteExtra*) {
+        int id = numFromString<int>(m_levelIdInput).unwrapOr(0);
+        if (id <= 0) {
+            Notification::create("Enter a valid online level ID first!", NotificationIcon::Warning)->show();
+            return;
+        }
+        LevelCustomizePopup::create(
+            GlobalStudioManager::makeLevelKeyFromID(id),
+            fmt::format("Level #{}", id),
+            [this]() { this->rebuildBody(); }
+        )->show();
+    });
+    openIdBtn->setPosition({ 404.f, m_size.height - 78.f });
+    topMenu->addChild(openIdBtn);
+
+    auto boxBg = makeDarkBox({ 434.f, 198.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 114.f });
+    m_bodyHost->addChild(boxBg, 1);
+
+    auto scroll = createSmoothScroll({ 422.f, 188.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    auto const& levels = GlobalStudioManager::getOfficialLevels();
+    float rowH = 34.f;
+    float totalH = std::max(188.f, static_cast<float>(levels.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < levels.size(); ++i) {
+        auto const& lv = levels[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+        std::string key = GlobalStudioManager::makeLevelKeyFromID(lv.levelID);
+        bool active = GlobalStudioManager::get().getLevelConfig(key).has_value();
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 140);
+        rowBg->setColor(active ? ccColor3B{ 26, 68, 54 } : ccColor3B{ 35, 42, 68 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        // Live difficulty face (uses Global override automatically if replaced!)
+        if (auto face = CCSprite::createWithSpriteFrameName(lv.difficultyFrame.c_str())) {
+            limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
+            face->setPosition({ 22.f, y });
+            scroll->m_contentLayer->addChild(face, 2);
+        }
+
+        auto nameLbl = CCLabelBMFont::create(lv.name.c_str(), "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->limitLabelWidth(215.f, 0.38f, 0.14f);
+        nameLbl->setPosition({ 40.f, y });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        if (active) {
+            auto tag = CCLabelBMFont::create("Custom Pack", "chatFont.fnt");
+            tag->setScale(0.54f);
+            tag->setColor({ 125, 255, 175 });
+            tag->setPosition({ innerW - 118.f, y });
+            scroll->m_contentLayer->addChild(tag, 2);
+        }
+
+        std::string lvName = lv.name;
+        auto editSpr = ButtonSprite::create("Customize", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+        editSpr->setScale(0.54f);
+        auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, key, lvName](CCMenuItemSpriteExtra*) {
+            LevelCustomizePopup::create(key, lvName, [this]() {
+                this->rebuildBody();
+            })->show();
+        });
+        editBtn->setPosition({ innerW - 46.f, y });
+        menu->addChild(editBtn);
+    }
+
+    scroll->moveToTop();
+}
+
+// ----------------------------------------------------------------------------
+// Tab 4: Save Profiles, Reset to Vanilla, .quickuipack, GD Account & GDrive Sync
+// ----------------------------------------------------------------------------
+
+void GlobalStudioPopup::buildSaveSyncTab() {
+    auto menu = CCMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    m_bodyHost->addChild(menu, 5);
+
+    // LEFT PANEL: Local Saved Profiles & Vanilla Reset
+    auto leftBg = makeDarkBox({ 220.f, 224.f }, 110);
+    leftBg->setPosition({ 126.f, 128.f });
+    m_bodyHost->addChild(leftBg, 1);
+
+    auto profHdr = CCLabelBMFont::create("Saved Setups / Profiles", "goldFont.fnt");
+    profHdr->setScale(0.50f);
+    profHdr->setPosition({ 126.f, 226.f });
+    m_bodyHost->addChild(profHdr, 2);
+
+    auto nameInput = TextInput::create(126.f, "Setup name...", "chatFont.fnt");
+    nameInput->setScale(0.76f);
+    nameInput->setString(m_profileNameInput);
+    nameInput->setPosition({ 86.f, 200.f });
+    nameInput->setCallback([this](std::string const& v) { m_profileNameInput = v; });
+    m_bodyHost->addChild(nameInput, 4);
+
+    auto saveProfSpr = ButtonSprite::create("Save", "goldFont.fnt", "GJ_button_01.png", 0.68f);
+    saveProfSpr->setScale(0.56f);
+    auto saveProfBtn = CCMenuItemExt::createSpriteExtra(saveProfSpr, [this](CCMenuItemSpriteExtra*) {
+        std::string pname = m_profileNameInput.empty() ? "My Setup" : m_profileNameInput;
+        auto res = PackSyncManager::get().saveProfile(pname);
+        if (!res) {
+            Notification::create(res.unwrapErr(), NotificationIcon::Error)->show();
+            return;
+        }
+        m_profileNameInput.clear();
+        Notification::create(fmt::format("Saved setup '{}'!", pname), NotificationIcon::Success)->show();
+        this->rebuildBody();
+    });
+    saveProfBtn->setPosition({ 192.f, 200.f });
+    menu->addChild(saveProfBtn);
+
+    auto profiles = PackSyncManager::get().listProfiles();
+    auto scroll = createSmoothScroll({ 206.f, 118.f }, { 23.f, 64.f }, m_bodyHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+
+    if (profiles.empty()) {
+        auto none = CCLabelBMFont::create("No saved profiles yet.\nSave your setup here to\nswitch back anytime!", "chatFont.fnt");
+        none->setAlignment(kCCTextAlignmentCenter);
+        none->setScale(0.56f);
+        none->setColor({ 195, 205, 225 });
+        none->setPosition({ innerW / 2.f, 58.f });
+        scroll->m_contentLayer->addChild(none);
+    } else {
+        float rowH = 34.f;
+        float totalH = std::max(118.f, static_cast<float>(profiles.size()) * rowH + 4.f);
+        scroll->m_contentLayer->setContentSize({ innerW, totalH });
+        auto pMenu = ScrollFriendlyMenu::create();
+        pMenu->setPosition({ 0.f, 0.f });
+        pMenu->setContentSize({ innerW, totalH });
+        scroll->m_contentLayer->addChild(pMenu);
+
+        for (size_t i = 0; i < profiles.size(); ++i) {
+            auto const& pr = profiles[i];
+            float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 2.f;
+
+            auto rbg = makeDarkBox({ innerW - 6.f, 30.f }, 140);
+            rbg->setColor({ 36, 44, 72 });
+            rbg->setPosition({ innerW / 2.f, y });
+            scroll->m_contentLayer->addChild(rbg, -1);
+
+            auto nLbl = CCLabelBMFont::create(pr.name.c_str(), "bigFont.fnt");
+            nLbl->setAnchorPoint({ 0.f, 0.5f });
+            nLbl->limitLabelWidth(100.f, 0.32f, 0.12f);
+            nLbl->setPosition({ 8.f, y + 6.f });
+            scroll->m_contentLayer->addChild(nLbl, 2);
+
+            auto sLbl = CCLabelBMFont::create(formatBytes(pr.sizeBytes).c_str(), "chatFont.fnt");
+            sLbl->setAnchorPoint({ 0.f, 0.5f });
+            sLbl->setColor({ 165, 225, 255 });
+            sLbl->setScale(0.48f);
+            sLbl->setPosition({ 8.f, y - 7.f });
+            scroll->m_contentLayer->addChild(sLbl, 2);
+
+            std::string fileName = pr.fileName;
+            std::string dispName = pr.name;
+            auto loadSpr = ButtonSprite::create("Load", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+            loadSpr->setScale(0.46f);
+            auto loadBtn = CCMenuItemExt::createSpriteExtra(loadSpr, [this, fileName, dispName](CCMenuItemSpriteExtra*) {
+                auto res = PackSyncManager::get().loadProfile(fileName);
+                if (!res) {
+                    Notification::create(res.unwrapErr(), NotificationIcon::Error)->show();
+                    return;
+                }
+                Notification::create(fmt::format("Loaded setup '{}'!", dispName), NotificationIcon::Success)->show();
+                this->notifyChanged();
+                this->rebuildBody();
+            });
+            loadBtn->setPosition({ innerW - 50.f, y });
+            pMenu->addChild(loadBtn);
+
+            auto delSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+            delSpr->setScale(0.42f);
+            auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, fileName](CCMenuItemSpriteExtra*) {
+                (void)PackSyncManager::get().deleteProfile(fileName);
+                this->rebuildBody();
+            });
+            delBtn->setPosition({ innerW - 16.f, y });
+            pMenu->addChild(delBtn);
+        }
+        scroll->moveToTop();
+    }
+
+    // Back to Normal (Vanilla GD) button — keeps saved profiles safe!
+    auto vanSpr = ButtonSprite::create("Back to Normal GD", "goldFont.fnt", "GJ_button_06.png", 0.68f);
+    vanSpr->setScale(0.60f);
+    auto vanBtn = CCMenuItemExt::createSpriteExtra(vanSpr, [this](CCMenuItemSpriteExtra*) {
+        geode::createQuickPopup(
+            "Reset to Normal GD",
+            "Revert ALL active UI edits, custom menus, icons, fonts, audio & level packs back to vanilla Geometry Dash?\n<cg>(Your saved Profiles will remain safe!)</c>",
+            "Cancel",
+            "Reset All",
+            [this](auto*, bool confirmed) {
+                if (!confirmed) return;
+                PackSyncManager::get().resetAllToVanilla();
+                if (auto gm = GameManager::sharedState()) gm->fadeInMenuMusic();
+                Notification::create("Reverted to normal Geometry Dash!", NotificationIcon::Success)->show();
+                this->notifyChanged();
+                this->rebuildBody();
+            }
+        );
+    });
+    vanBtn->setPosition({ 126.f, 38.f });
+    menu->addChild(vanBtn);
+
+    // RIGHT PANEL: Cross-Device .quickuipack, GD Account Sync, & GDrive Backup Mod Sync!
+    auto rightBg = makeDarkBox({ 204.f, 224.f }, 110);
+    rightBg->setPosition({ 348.f, 128.f });
+    m_bodyHost->addChild(rightBg, 1);
+
+    auto syncHdr = CCLabelBMFont::create("Cross-Device & Cloud", "goldFont.fnt");
+    syncHdr->setScale(0.48f);
+    syncHdr->setPosition({ 348.f, 226.f });
+    m_bodyHost->addChild(syncHdr, 2);
+
+    // 1. Portable .quickuipack Export / Import
+    auto packTitle = CCLabelBMFont::create("Portable .quickuipack (Full Pack):", "chatFont.fnt");
+    packTitle->setScale(0.55f);
+    packTitle->setColor({ 255, 230, 120 });
+    packTitle->setPosition({ 348.f, 206.f });
+    m_bodyHost->addChild(packTitle, 2);
+
+    auto expSpr = ButtonSprite::create("Export", "goldFont.fnt", "GJ_button_01.png", 0.68f);
+    expSpr->setScale(0.58f);
+    auto expBtn = CCMenuItemExt::createSpriteExtra(expSpr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.defaultPath = Mod::get()->getSaveDir() / "MyQuickUiPack.quickuipack";
+        opts.filters.push_back({ "QuickUi Pack", { "*.quickuipack", "*.zip" } });
+        m_pickTask.spawn(file::pick(file::PickMode::SaveFile, opts), [](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto r = PackSyncManager::get().exportPackToPath(*res.unwrap(), "Exported Pack");
+            if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+            else Notification::create("Exported full .quickuipack!", NotificationIcon::Success)->show();
+        });
+    });
+    expBtn->setPosition({ 302.f, 184.f });
+    menu->addChild(expBtn);
+
+    auto impSpr = ButtonSprite::create("Import", "goldFont.fnt", "GJ_button_05.png", 0.68f);
+    impSpr->setScale(0.58f);
+    auto impBtn = CCMenuItemExt::createSpriteExtra(impSpr, [this](CCMenuItemSpriteExtra*) {
+        file::FilePickOptions opts;
+        opts.filters.push_back({ "QuickUi Pack", { "*.quickuipack", "*.zip" } });
+        m_pickTask.spawn(file::pick(file::PickMode::OpenFile, opts), [this](file::PickResult res) {
+            if (!res || !res.unwrap()) return;
+            auto r = PackSyncManager::get().importPackFromPath(*res.unwrap());
+            if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+            else {
+                Notification::create("Imported .quickuipack! Refreshing...", NotificationIcon::Success)->show();
+                this->notifyChanged();
+                this->rebuildBody();
+            }
+        });
+    });
+    impBtn->setPosition({ 394.f, 184.f });
+    menu->addChild(impBtn);
+
+    // 2. GD Account Sync
+    auto gdTitle = CCLabelBMFont::create("GD Account Cloud Sync:", "chatFont.fnt");
+    gdTitle->setScale(0.55f);
+    gdTitle->setColor({ 140, 240, 255 });
+    gdTitle->setPosition({ 348.f, 152.f });
+    m_bodyHost->addChild(gdTitle, 2);
+
+    auto gdSaveSpr = ButtonSprite::create("Save GD", "goldFont.fnt", "GJ_button_02.png", 0.65f);
+    gdSaveSpr->setScale(0.56f);
+    auto gdSaveBtn = CCMenuItemExt::createSpriteExtra(gdSaveSpr, [this](CCMenuItemSpriteExtra*) {
+        auto r = PackSyncManager::get().syncToGdAccount();
+        if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+        else FLAlertLayer::create("GD Account Sync", r.unwrap(), "OK")->show();
+        this->rebuildBody();
+    });
+    gdSaveBtn->setPosition({ 302.f, 128.f });
+    menu->addChild(gdSaveBtn);
+
+    auto gdLoadSpr = ButtonSprite::create("Load GD", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+    gdLoadSpr->setScale(0.56f);
+    auto gdLoadBtn = CCMenuItemExt::createSpriteExtra(gdLoadSpr, [this](CCMenuItemSpriteExtra*) {
+        auto r = PackSyncManager::get().restoreFromGdAccount();
+        if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+        else {
+            Notification::create(r.unwrap(), NotificationIcon::Success)->show();
+            this->notifyChanged();
+            this->rebuildBody();
+        }
+    });
+    gdLoadBtn->setPosition({ 394.f, 128.f });
+    menu->addChild(gdLoadBtn);
+
+    // 3. GDrive Backup Mod Sync
+    std::string bkMod = PackSyncManager::get().getDetectedBackupModName();
+    std::string gdStatusStr = !bkMod.empty()
+        ? fmt::format("GDrive Sync ({}):", bkMod)
+        : "GDrive Backup Mod Sync:";
+    auto gdrTitle = CCLabelBMFont::create(gdStatusStr.c_str(), "chatFont.fnt");
+    gdrTitle->limitLabelWidth(190.f, 0.54f, 0.22f);
+    gdrTitle->setColor(!bkMod.empty() ? ccColor3B{ 125, 255, 165 } : ccColor3B{ 255, 200, 140 });
+    gdrTitle->setPosition({ 348.f, 94.f });
+    m_bodyHost->addChild(gdrTitle, 2);
+
+    auto gdrSaveSpr = ButtonSprite::create("Pack GDrive", "goldFont.fnt", "GJ_button_01.png", 0.62f);
+    gdrSaveSpr->setScale(0.50f);
+    auto gdrSaveBtn = CCMenuItemExt::createSpriteExtra(gdrSaveSpr, [this](CCMenuItemSpriteExtra*) {
+        auto r = PackSyncManager::get().syncToGDriveBackup();
+        if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+        else FLAlertLayer::create("GDrive Backup Sync", r.unwrap(), "OK")->show();
+        this->rebuildBody();
+    });
+    gdrSaveBtn->setPosition({ 300.f, 68.f });
+    menu->addChild(gdrSaveBtn);
+
+    auto gdrLoadSpr = ButtonSprite::create("Restore", "goldFont.fnt", "GJ_button_03.png", 0.62f);
+    gdrLoadSpr->setScale(0.52f);
+    auto gdrLoadBtn = CCMenuItemExt::createSpriteExtra(gdrLoadSpr, [this](CCMenuItemSpriteExtra*) {
+        auto r = PackSyncManager::get().restoreFromGDriveBackup();
+        if (!r) Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+        else {
+            Notification::create(r.unwrap(), NotificationIcon::Success)->show();
+            this->notifyChanged();
+            this->rebuildBody();
+        }
+    });
+    gdrLoadBtn->setPosition({ 396.f, 68.f });
+    menu->addChild(gdrLoadBtn);
+
+    auto noteLbl = CCLabelBMFont::create(
+        "Tip: Export/GDrive packs include\nall PNGs, fonts & MP3s!",
+        "chatFont.fnt"
+    );
+    noteLbl->setAlignment(kCCTextAlignmentCenter);
+    noteLbl->setScale(0.50f);
+    noteLbl->setColor({ 185, 205, 230 });
+    noteLbl->setPosition({ 348.f, 36.f });
+    m_bodyHost->addChild(noteLbl, 2);
+}
+
+} // namespace quickui

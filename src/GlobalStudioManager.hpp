@@ -1,0 +1,233 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+#include <asp/fs/Path.hpp>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace quickui {
+
+struct GlobalSpriteOverride {
+    std::string imageFile; // stored in Mod::get()->getSaveDir() / "global_sprites/"
+    bool useTint = false;
+    cocos2d::ccColor3B tintColor = { 255, 255, 255 };
+    float scale = 1.0f;
+
+    bool isActive() const {
+        return !imageFile.empty() || useTint || std::abs(scale - 1.0f) > 0.01f;
+    }
+};
+
+struct GlobalSpritePreset {
+    std::string frameName;
+    std::string displayName;
+    std::string category; // "difficulty", "currency", "gameplay"
+    std::vector<std::string> mirrorFrames;
+};
+
+struct CustomFontEntry {
+    std::string id;          // e.g. "custom_font::MyFont_12345.fnt"
+    std::string name;        // human-readable display name
+    std::string fntFilename; // filename inside Mod::get()->getSaveDir() / "fonts/"
+};
+
+struct AudioOverride {
+    std::string sourcePath;  // absolute path on disk (or relative to audio/ dir if uploaded)
+    std::string displayName; // friendly label shown in UI
+    std::string sourceType;  // "upload", "downloaded", "jukebox"
+    bool isRelativeAudioFile = false; // true if stored in Mod::get()->getSaveDir() / "audio/"
+
+    bool isActive() const { return !sourcePath.empty(); }
+};
+
+struct DiscoveredSong {
+    std::string title;
+    std::string artist;
+    std::string path;
+    int songID = 0;
+    std::string source; // "downloaded" or "jukebox"
+};
+
+struct PlayerIconOverride {
+    std::string imageFile; // stored in Mod::get()->getSaveDir() / "level_assets/"
+    float scale = 1.0f;
+    bool useTint = false;
+    cocos2d::ccColor3B tintColor = { 255, 255, 255 };
+
+    bool isActive() const {
+        return !imageFile.empty() || useTint || std::abs(scale - 1.0f) > 0.01f;
+    }
+};
+
+struct LevelCustomConfig {
+    std::string displayName;
+    bool hideGround = false;
+    bool hideBackground = false;
+    bool useBgTint = false;
+    cocos2d::ccColor3B bgTint = { 255, 255, 255 };
+    std::string customBgImage; // stored in level_assets/
+    bool useGroundTint = false;
+    cocos2d::ccColor3B groundTint = { 255, 255, 255 };
+    std::string customGroundImage; // stored in level_assets/
+    std::string customMusicPath;
+    std::string customMusicName;
+    bool customMusicIsRelative = false;
+
+    // Keys: "cube", "ship", "ball", "ufo", "wave", "robot", "spider", "swing"
+    std::unordered_map<std::string, PlayerIconOverride> iconOverrides;
+
+    bool isActive() const {
+        if (hideGround || hideBackground || useBgTint || !customBgImage.empty()
+            || useGroundTint || !customGroundImage.empty() || !customMusicPath.empty()) {
+            return true;
+        }
+        for (auto const& [mode, ov] : iconOverrides) {
+            if (ov.isActive()) return true;
+        }
+        return false;
+    }
+};
+
+struct OfficialLevelPreset {
+    int levelID;
+    std::string name;
+    std::string difficultyFrame;
+};
+
+class GlobalStudioManager {
+public:
+    static GlobalStudioManager& get();
+
+    void load();
+    void save() const;
+    void reloadFromDisk();
+    void resetAll();
+
+    // Directory helpers
+    asp::fs::Path getConfigPath() const;
+    asp::fs::Path getGlobalSpritesDir() const;
+    asp::fs::Path getFontsDir() const;
+    asp::fs::Path getAudioDir() const;
+    asp::fs::Path getLevelAssetsDir() const;
+
+    // ------------------------------------------------------------------------
+    // 1. Global Sprite Frames (Difficulty Faces, Coins, Currencies, Objects)
+    // ------------------------------------------------------------------------
+    static std::vector<GlobalSpritePreset> const& getSpritePresets();
+    static std::vector<std::string> getMirroredFrames(std::string const& frameName);
+
+    std::optional<GlobalSpriteOverride> getSpriteOverride(std::string const& frameName) const;
+    void setSpriteOverride(std::string const& frameName, GlobalSpriteOverride const& ov, bool applyToMirrors = true);
+    void removeSpriteOverride(std::string const& frameName, bool applyToMirrors = true);
+    void clearSpriteFrameCache();
+    geode::Result<std::string> importGlobalSpriteImage(
+        std::string const& frameName,
+        asp::fs::Path const& sourcePath
+    );
+
+    // Called by CCSpriteFrameCache::spriteFrameByName hook
+    cocos2d::CCSpriteFrame* getOverrideSpriteFrame(char const* frameName, cocos2d::CCSpriteFrame* originalFrame);
+
+    // Re-entrancy / bypass guard so QuickUi preview UIs can show vanilla icons cleanly
+    static bool isSpriteHookBypassed();
+    struct SpriteHookBypassGuard {
+        bool prev;
+        SpriteHookBypassGuard();
+        ~SpriteHookBypassGuard();
+    };
+
+    // ------------------------------------------------------------------------
+    // 2. Global Game Fonts & Custom .ttf / .otf / .fnt Uploader
+    // ------------------------------------------------------------------------
+    std::string const& getGlobalMainFont() const { return m_globalMainFont; }
+    std::string const& getGlobalGoldFont() const { return m_globalGoldFont; }
+    std::string const& getGlobalChatFont() const { return m_globalChatFont; }
+
+    void setGlobalMainFont(std::string const& fontId);
+    void setGlobalGoldFont(std::string const& fontId);
+    void setGlobalChatFont(std::string const& fontId);
+
+    std::vector<CustomFontEntry> const& getCustomFonts() const { return m_customFonts; }
+    geode::Result<CustomFontEntry> importCustomFont(asp::fs::Path const& sourcePath);
+    void removeCustomFont(std::string const& fontId);
+
+    // Resolves either a custom_font::<file> ID or a standard GD .fnt filename
+    std::string resolveFontPath(std::string const& fontIdOrFile) const;
+    // Called by CCLabelBMFont hook; returns empty if no override applies
+    std::string resolveHookFont(char const* originalFntFile) const;
+
+    static bool isFontHookBypassed();
+    struct FontHookBypassGuard {
+        bool prev;
+        FontHookBypassGuard();
+        ~FontHookBypassGuard();
+    };
+
+    // ------------------------------------------------------------------------
+    // 3. Global Music & Audio (Upload .mp3/.ogg/.wav, Downloaded Songs, Jukebox)
+    // ------------------------------------------------------------------------
+    std::optional<AudioOverride> getAudioOverride(std::string const& slotKey) const;
+    void setAudioOverride(std::string const& slotKey, AudioOverride const& ov);
+    void removeAudioOverride(std::string const& slotKey);
+    geode::Result<AudioOverride> importAudioFile(
+        std::string const& slotKey,
+        asp::fs::Path const& sourcePath
+    );
+    asp::fs::Path resolveAudioOverridePath(AudioOverride const& ov) const;
+
+    // Resolves FMODAudioEngine::playMusic path (handles menu/practice/shop/vault + active PlayLayer level!)
+    std::string resolveMusicPathForHook(std::string const& originalPath) const;
+
+    static std::vector<DiscoveredSong> scanDownloadedSongs();
+    static std::vector<DiscoveredSong> scanJukeboxSongs();
+    static bool isJukeboxLoaded();
+
+    // ------------------------------------------------------------------------
+    // 4. Level Customization Studio (Per-Level & Global Texture Pack!)
+    // ------------------------------------------------------------------------
+    static std::vector<OfficialLevelPreset> const& getOfficialLevels();
+    static std::string makeLevelKey(GJGameLevel* level);
+    static std::string makeLevelKeyFromID(int levelID);
+
+    std::optional<LevelCustomConfig> getLevelConfig(std::string const& levelKey) const;
+    LevelCustomConfig getEffectiveLevelConfig(GJGameLevel* level) const;
+    void setLevelConfig(std::string const& levelKey, LevelCustomConfig const& cfg);
+    void removeLevelConfig(std::string const& levelKey);
+    std::unordered_map<std::string, LevelCustomConfig> const& getAllLevelConfigs() const {
+        return m_levelConfigs;
+    }
+
+    geode::Result<std::string> importLevelAssetImage(
+        std::string const& tag,
+        asp::fs::Path const& sourcePath
+    );
+
+    // Applied by PlayLayer & PlayerObject hooks
+    void applyToPlayLayer(PlayLayer* pl);
+    void applyToPlayerObject(PlayerObject* player, PlayLayer* pl);
+
+    // Serialization helpers for PackSyncManager (compact JSON for GD Account Sync)
+    matjson::Value toJson() const;
+    void fromJson(matjson::Value const& root);
+
+private:
+    GlobalStudioManager() = default;
+    void ensureFontSearchPath() const;
+
+    std::unordered_map<std::string, GlobalSpriteOverride> m_spriteOverrides;
+    std::unordered_map<std::string, geode::Ref<cocos2d::CCSpriteFrame>> m_cachedFrames;
+
+    std::string m_globalMainFont;
+    std::string m_globalGoldFont;
+    std::string m_globalChatFont;
+    std::vector<CustomFontEntry> m_customFonts;
+
+    std::unordered_map<std::string, AudioOverride> m_audioOverrides;
+    std::unordered_map<std::string, LevelCustomConfig> m_levelConfigs;
+
+    bool m_loaded = false;
+};
+
+} // namespace quickui

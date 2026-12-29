@@ -1,4 +1,5 @@
 #include "UiOverrideManager.hpp"
+#include "GlobalStudioManager.hpp"
 
 #include <Geode/binding/MenuGameLayer.hpp>
 #include <Geode/binding/TextArea.hpp>
@@ -19,6 +20,7 @@ namespace {
 
 constexpr auto ORIGINAL_STATE_KEY = "quickui.quickui/original-state";
 constexpr auto CUSTOM_SPRITE_ID = "quickui.quickui/custom-sprite";
+constexpr auto CUSTOM_TEXT_ID = "quickui.quickui/custom-text-label";
 constexpr auto CUSTOM_BG_ID = "quickui.quickui/custom-bg";
 constexpr auto QUICKUI_PREFIX = "quickui.quickui/";
 
@@ -435,17 +437,8 @@ asp::fs::Path UiOverrideManager::getOverridesPath() const {
     return Mod::get()->getSaveDir() / "overrides.json";
 }
 
-void UiOverrideManager::load() {
-    m_loaded = true;
+void UiOverrideManager::fromJson(matjson::Value const& root) {
     m_overrides.clear();
-
-    auto path = getOverridesPath();
-    auto jsonRes = file::readJson(path);
-    if (!jsonRes) {
-        return;
-    }
-
-    auto const& root = jsonRes.unwrap();
     if (!root.isObject()) return;
 
     if (!root.contains("overrides") || !root["overrides"].isObject()) return;
@@ -503,9 +496,7 @@ void UiOverrideManager::load() {
     }
 }
 
-void UiOverrideManager::save() const {
-    (void)file::createDirectoryAll(Mod::get()->getSaveDir());
-
+matjson::Value UiOverrideManager::toJson() const {
     matjson::Value entries = matjson::Value::object();
     for (auto const& [key, ov] : m_overrides) {
         if (!ov.isActive()) continue;
@@ -528,9 +519,37 @@ void UiOverrideManager::save() const {
     }
 
     matjson::Value root = matjson::Value::object();
-    root["version"] = 2;
+    root["version"] = 3;
     root["overrides"] = std::move(entries);
+    return root;
+}
 
+void UiOverrideManager::load() {
+    m_loaded = true;
+    m_overrides.clear();
+
+    auto path = getOverridesPath();
+    auto jsonRes = file::readJson(path);
+    if (!jsonRes) {
+        return;
+    }
+    fromJson(jsonRes.unwrap());
+}
+
+void UiOverrideManager::reloadFromDisk() {
+    m_loaded = false;
+    load();
+}
+
+void UiOverrideManager::resetAll() {
+    m_overrides.clear();
+    save();
+}
+
+void UiOverrideManager::save() const {
+    (void)file::createDirectoryAll(Mod::get()->getSaveDir());
+
+    auto root = toJson();
     auto res = file::writeStringSafe(getOverridesPath(), root.dump(2));
     if (!res) {
         log::warn("QuickUi: failed to save overrides.json: {}", res.unwrapErr());
@@ -710,6 +729,9 @@ void UiOverrideManager::restoreTarget(EditableTarget const& target) {
     if (auto customSpr = node->getChildByID(CUSTOM_SPRITE_ID)) {
         customSpr->removeFromParent();
     }
+    if (auto customTxt = node->getChildByID(CUSTOM_TEXT_ID)) {
+        customTxt->removeFromParent();
+    }
     if (target.isBackground && node->getParent()) {
         if (auto customBg = node->getParent()->getChildByID(CUSTOM_BG_ID)) {
             customBg->removeFromParent();
@@ -813,10 +835,80 @@ void UiOverrideManager::applyLiveOverrideToTarget(
     if (state->isLabel && ov.hasTextOverride()) {
         if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
             if (!ov.customFont.empty()) {
-                lbl->setFntFile(ov.customFont.c_str());
+                std::string resolved = GlobalStudioManager::get().resolveFontPath(ov.customFont);
+                GlobalStudioManager::FontHookBypassGuard guard;
+                lbl->setFntFile(resolved.c_str());
             }
             if (!ov.customText.empty()) {
                 lbl->setString(ov.customText.c_str());
+            }
+        }
+    }
+
+    // v3.0: Replace ANY sprite or button (e.g. GEOMETRY DASH logo, RobTop logo, any button!) with custom text!
+    if (!target.isBackground && !state->isLabel && ov.hasTextOverride() && ov.mode != OverrideMode::CustomImage) {
+        std::string textToShow = !ov.customText.empty() ? ov.customText : target.displayName;
+        std::string fontToUse = GlobalStudioManager::get().resolveFontPath(
+            ov.customFont.empty() ? "goldFont.fnt" : ov.customFont
+        );
+
+        CCLabelBMFont* customLbl = nullptr;
+        {
+            GlobalStudioManager::FontHookBypassGuard guard;
+            customLbl = CCLabelBMFont::create(textToShow.c_str(), fontToUse.c_str());
+            if (!customLbl) {
+                customLbl = CCLabelBMFont::create(textToShow.c_str(), "goldFont.fnt");
+            }
+        }
+
+        if (customLbl) {
+            customLbl->setID(CUSTOM_TEXT_ID);
+            customLbl->setAnchorPoint({ 0.5f, 0.5f });
+            if (ov.mode == OverrideMode::Tint) {
+                customLbl->setColor(ov.tintColor);
+                customLbl->setOpacity(ov.opacity);
+            }
+
+            if (state->isMenuItemSprite) {
+                if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) {
+                    if (auto normal = item->getNormalImage()) normal->setVisible(false);
+                    if (auto sel = item->getSelectedImage()) sel->setVisible(false);
+                    if (auto dis = item->getDisabledImage()) dis->setVisible(false);
+
+                    CCSize targetBox = state->origVisualSize;
+                    if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                        targetBox = CCSize(80.f, 32.f);
+                    }
+                    auto lblSize = customLbl->getContentSize();
+                    if (lblSize.width > 0.f && lblSize.height > 0.f) {
+                        float fit = std::min(targetBox.width / lblSize.width, targetBox.height / lblSize.height);
+                        customLbl->setScale(std::clamp(fit, 0.12f, 2.5f));
+                    }
+                    customLbl->setPosition(state->origVisualCenter);
+                    item->addChild(customLbl, 10);
+                    node->setScaleX(state->origScaleX * scaleMult);
+                    node->setScaleY(state->origScaleY * scaleMult);
+                    return;
+                }
+            } else if (state->isStandaloneSprite) {
+                if (auto spr = typeinfo_cast<CCSprite*>(node)) {
+                    // Clear sprite quad while keeping exact contentSize & anchor for layout and bounding box
+                    spr->setTextureRect(CCRect(0.f, 0.f, 0.f, 0.f), false, state->origContentSize);
+                    CCSize targetBox = state->origContentSize;
+                    if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                        targetBox = CCSize(260.f, 60.f);
+                    }
+                    auto lblSize = customLbl->getContentSize();
+                    if (lblSize.width > 0.f && lblSize.height > 0.f) {
+                        float fit = std::min(targetBox.width / lblSize.width, targetBox.height / lblSize.height);
+                        customLbl->setScale(std::clamp(fit, 0.15f, 3.0f));
+                    }
+                    customLbl->setPosition(targetBox / 2.f);
+                    spr->addChild(customLbl, 10);
+                    node->setScaleX(state->origScaleX * scaleMult);
+                    node->setScaleY(state->origScaleY * scaleMult);
+                    return;
+                }
             }
         }
     }

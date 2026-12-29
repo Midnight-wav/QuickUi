@@ -102,6 +102,10 @@ public:
 
     void load();
     void save() const;
+    void reloadFromDisk();
+    void resetAll();
+    matjson::Value toJson() const;
+    void fromJson(matjson::Value const& root);
 
     // Custom Menus
     std::vector<CustomMenuDef> getCustomMenus() const;

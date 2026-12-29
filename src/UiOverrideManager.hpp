@@ -65,6 +65,10 @@ public:
 
     void load();
     void save() const;
+    void reloadFromDisk();
+    void resetAll();
+    matjson::Value toJson() const;
+    void fromJson(matjson::Value const& root);
 
     std::optional<UiOverride> getOverride(std::string const& key) const;
     bool hasOverride(std::string const& key) const;

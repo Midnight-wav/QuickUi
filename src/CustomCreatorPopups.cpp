@@ -1,5 +1,6 @@
 #include "CustomCreatorPopups.hpp"
 #include "CustomMenuLayer.hpp"
+#include "GlobalStudioManager.hpp"
 #include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -795,9 +796,17 @@ bool CreateTextPopup::init(
     auto scroll = createSmoothScroll({ 168.f, 150.f }, { 259.f, 67.f }, m_mainLayer, 3, true);
     float innerW = scroll->getContentSize().width;
 
-    auto const& fonts = CustomContentManager::getGdFontPresets();
+    struct FontChoice { std::string id; std::string label; bool isCustom; };
+    std::vector<FontChoice> allFonts;
+    for (auto const& cf : GlobalStudioManager::get().getCustomFonts()) {
+        allFonts.push_back({ cf.id, "[Custom] " + cf.name, true });
+    }
+    for (auto const& fp : CustomContentManager::getGdFontPresets()) {
+        allFonts.push_back({ fp.id, fp.label, false });
+    }
+
     float rowH = 26.f;
-    float totalH = std::max(150.f, static_cast<float>(fonts.size()) * rowH + 6.f);
+    float totalH = std::max(150.f, static_cast<float>(allFonts.size()) * rowH + 6.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto fMenu = ScrollFriendlyMenu::create();
@@ -805,22 +814,28 @@ bool CreateTextPopup::init(
     fMenu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(fMenu);
 
-    for (size_t i = 0; i < fonts.size(); ++i) {
+    for (size_t i = 0; i < allFonts.size(); ++i) {
         float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
         auto row = CCNode::create();
         row->setContentSize({ innerW - 6.f, 22.f });
         auto rbg = makeInset({ innerW - 6.f, 22.f }, 130);
         rbg->setPosition({ (innerW - 6.f) / 2.f, 11.f });
-        rbg->setColor({ 35, 42, 68 });
+        rbg->setColor(allFonts[i].isCustom ? ccColor3B{ 30, 68, 75 } : ccColor3B{ 35, 42, 68 });
         row->addChild(rbg);
 
-        auto sample = CCLabelBMFont::create(fonts[i].label.c_str(), fonts[i].id.c_str());
-        if (!sample) sample = CCLabelBMFont::create(fonts[i].label.c_str(), "bigFont.fnt");
+        std::string resolved = GlobalStudioManager::get().resolveFontPath(allFonts[i].id);
+        CCLabelBMFont* sample = nullptr;
+        {
+            GlobalStudioManager::FontHookBypassGuard guard;
+            sample = CCLabelBMFont::create(allFonts[i].label.c_str(), resolved.c_str());
+            if (!sample) sample = CCLabelBMFont::create(allFonts[i].label.c_str(), "bigFont.fnt");
+        }
+        if (allFonts[i].isCustom) sample->setColor({ 140, 255, 255 });
         sample->limitLabelWidth(innerW - 18.f, 0.42f, 0.14f);
         sample->setPosition({ (innerW - 6.f) / 2.f, 11.f });
         row->addChild(sample, 2);
 
-        std::string fId = fonts[i].id;
+        std::string fId = allFonts[i].id;
         auto btn = CCMenuItemExt::createSpriteExtra(row, [this, fId](CCMenuItemSpriteExtra*) {
             m_elem.fontFile = fId;
             this->updatePreview();
@@ -846,15 +861,27 @@ bool CreateTextPopup::init(
 }
 
 void CreateTextPopup::updatePreview() {
-    if (m_fontLabel) m_fontLabel->setString(m_elem.fontFile.c_str());
+    if (m_fontLabel) {
+        std::string shownFont = m_elem.fontFile;
+        if (shownFont.starts_with("custom_font::")) {
+            shownFont = "Custom: " + shownFont.substr(13);
+        }
+        m_fontLabel->setString(shownFont.c_str());
+        m_fontLabel->limitLabelWidth(170.f, 0.58f, 0.25f);
+    }
     if (!m_previewHolder) return;
     m_previewHolder->removeAllChildren();
 
-    auto lbl = CCLabelBMFont::create(
-        m_elem.text.empty() ? "Preview Text" : m_elem.text.c_str(),
-        m_elem.fontFile.c_str()
-    );
-    if (!lbl) lbl = CCLabelBMFont::create("Preview Text", "bigFont.fnt");
+    std::string resolved = GlobalStudioManager::get().resolveFontPath(m_elem.fontFile);
+    CCLabelBMFont* lbl = nullptr;
+    {
+        GlobalStudioManager::FontHookBypassGuard guard;
+        lbl = CCLabelBMFont::create(
+            m_elem.text.empty() ? "Preview Text" : m_elem.text.c_str(),
+            resolved.c_str()
+        );
+        if (!lbl) lbl = CCLabelBMFont::create("Preview Text", "bigFont.fnt");
+    }
     if (lbl) {
         lbl->setColor(m_elem.tintColor);
         lbl->setOpacity(m_elem.opacity);

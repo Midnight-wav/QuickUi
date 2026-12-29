@@ -1,10 +1,17 @@
 #include "QuickUiOverlay.hpp"
 #include "CustomContentManager.hpp"
 #include "CustomCreatorPopups.hpp"
+#include "GlobalStudioPopups.hpp"
 #include "LoadingScreenEditorLayer.hpp"
 #include "QuickUiPopups.hpp"
 
+#include <Geode/binding/BoomScrollLayer.hpp>
 #include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/binding/EditLevelLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LevelInfoLayer.hpp>
+#include <Geode/binding/LevelPage.hpp>
+#include <Geode/binding/LevelSelectLayer.hpp>
 #include <Geode/ui/NineSlice.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/cocos.hpp>
@@ -130,7 +137,14 @@ void QuickUiOverlay::onExit() {
 void QuickUiOverlay::buildToolbar() {
     auto winSize = CCDirector::get()->getWinSize();
     bool isHome = (m_layerName == "MenuLayer");
-    float barW = isHome ? std::min(460.f, winSize.width - 56.f) : std::min(372.f, winSize.width - 56.f);
+    bool isLevelScreen = (
+        m_layerName == "LevelSelectLayer"
+        || m_layerName == "LevelInfoLayer"
+        || m_layerName == "EditLevelLayer"
+    );
+    float barW = (isHome || isLevelScreen)
+        ? std::min(510.f, winSize.width - 36.f)
+        : std::min(430.f, winSize.width - 36.f);
 
     m_toolbar = CCNode::create();
     m_toolbar->setID("quickui.quickui/edit-toolbar");
@@ -166,37 +180,50 @@ void QuickUiOverlay::buildToolbar() {
 
     // 1. "+ Add" button (Add Custom Button, Text, Image, Level List, or Custom Menus!)
     auto addSpr = ButtonSprite::create("+ Add", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    addSpr->setScale(0.56f);
+    addSpr->setScale(0.54f);
     auto addBtn = CCMenuItemSpriteExtra::create(addSpr, this, menu_selector(QuickUiOverlay::onAddElement));
     addBtn->setID("quickui.quickui/add-elem-btn");
     toolbarMenu->addChild(addBtn);
 
     // 2. "BG" button (Change Background tint or wallpaper)
     auto bgSpr = ButtonSprite::create("BG", "goldFont.fnt", "GJ_button_02.png", 0.7f);
-    bgSpr->setScale(0.56f);
+    bgSpr->setScale(0.54f);
     auto bgBtn = CCMenuItemSpriteExtra::create(bgSpr, this, menu_selector(QuickUiOverlay::onEditBackground));
     bgBtn->setID("quickui.quickui/edit-background-btn");
     toolbarMenu->addChild(bgBtn);
 
-    // 3. "Loading Screen" button on Home Screen!
+    // 3. "Global" button (Difficulty Faces, Coins, Global Fonts, Audio/Jukebox, Level Packs, Cloud Sync!)
+    auto globSpr = ButtonSprite::create("Global", "goldFont.fnt", "GJ_button_03.png", 0.7f);
+    globSpr->setScale(0.54f);
+    auto globBtn = CCMenuItemSpriteExtra::create(globSpr, this, menu_selector(QuickUiOverlay::onOpenGlobalStudio));
+    globBtn->setID("quickui.quickui/global-studio-btn");
+    toolbarMenu->addChild(globBtn);
+
+    // 4. "Loading Screen" button on Home Screen, OR "Level Pack" button on Level screens!
     if (isHome) {
-        auto ldSpr = ButtonSprite::create("Loading Screen", "goldFont.fnt", "GJ_button_05.png", 0.7f);
-        ldSpr->setScale(0.56f);
+        auto ldSpr = ButtonSprite::create("Loading", "goldFont.fnt", "GJ_button_05.png", 0.7f);
+        ldSpr->setScale(0.54f);
         auto ldBtn = CCMenuItemSpriteExtra::create(ldSpr, this, menu_selector(QuickUiOverlay::onEditLoadingScreen));
         ldBtn->setID("quickui.quickui/edit-loading-btn");
         toolbarMenu->addChild(ldBtn);
+    } else if (isLevelScreen) {
+        auto lpSpr = ButtonSprite::create("Level Pack", "goldFont.fnt", "GJ_button_05.png", 0.7f);
+        lpSpr->setScale(0.54f);
+        auto lpBtn = CCMenuItemSpriteExtra::create(lpSpr, this, menu_selector(QuickUiOverlay::onOpenLevelStudio));
+        lpBtn->setID("quickui.quickui/level-pack-btn");
+        toolbarMenu->addChild(lpBtn);
     }
 
-    // 4. "Reset" button
+    // 5. "Reset" button
     auto resetSpr = ButtonSprite::create("Reset All", "goldFont.fnt", "GJ_button_06.png", 0.7f);
-    resetSpr->setScale(0.54f);
+    resetSpr->setScale(0.52f);
     auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(QuickUiOverlay::onResetAll));
     resetBtn->setID("quickui.quickui/reset-all-btn");
     toolbarMenu->addChild(resetBtn);
 
-    // 5. "Done" button
+    // 6. "Done" button
     auto doneSpr = ButtonSprite::create("Done", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    doneSpr->setScale(0.56f);
+    doneSpr->setScale(0.54f);
     auto doneBtn = CCMenuItemSpriteExtra::create(doneSpr, this, menu_selector(QuickUiOverlay::onDone));
     doneBtn->setID("quickui.quickui/done-btn");
     toolbarMenu->addChild(doneBtn);
@@ -397,6 +424,50 @@ void QuickUiOverlay::onEditLoadingScreen(CCObject*) {
     if (auto sc = LoadingScreenEditorLayer::scene()) {
         CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, sc));
     }
+}
+
+void QuickUiOverlay::onOpenGlobalStudio(CCObject*) {
+    if (auto popup = GlobalStudioPopup::create(0, [this]() {
+        if (m_targetContainer) {
+            UiOverrideManager::get().applyAllForLayer(m_targetContainer, m_layerName);
+            CustomContentManager::get().renderElementsForLayer(m_targetContainer, m_layerName);
+        }
+        this->refresh();
+    })) {
+        popup->show();
+    }
+}
+
+void QuickUiOverlay::onOpenLevelStudio(CCObject*) {
+    GJGameLevel* level = nullptr;
+
+    if (auto info = typeinfo_cast<LevelInfoLayer*>(m_targetContainer)) {
+        level = info->m_level;
+    } else if (auto edit = typeinfo_cast<EditLevelLayer*>(m_targetContainer)) {
+        level = edit->m_level;
+    } else if (auto ls = typeinfo_cast<LevelSelectLayer*>(m_targetContainer)) {
+        if (ls->m_scrollLayer && ls->m_scrollLayer->m_pages) {
+            int pageIdx = ls->m_scrollLayer->m_page;
+            auto pages = ls->m_scrollLayer->m_pages;
+            int count = static_cast<int>(pages->count());
+            if (count > 0) {
+                int wrapped = ((pageIdx % count) + count) % count;
+                if (auto lp = typeinfo_cast<LevelPage*>(pages->objectAtIndex(wrapped))) {
+                    level = lp->m_level;
+                }
+            }
+        }
+    }
+
+    if (level && level->m_levelID.value() != -1 && level->m_levelID.value() != -2) {
+        std::string key = GlobalStudioManager::makeLevelKey(level);
+        std::string name = level->m_levelName.empty() ? "Level" : level->m_levelName;
+        LevelCustomizePopup::create(key, name)->show();
+        return;
+    }
+
+    // Fallback: open Global Studio directly on the Levels tab!
+    GlobalStudioPopup::create(3)->show();
 }
 
 void QuickUiOverlay::onResetAll(CCObject*) {

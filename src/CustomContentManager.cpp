@@ -1,5 +1,6 @@
 #include "CustomContentManager.hpp"
 #include "CustomMenuLayer.hpp"
+#include "GlobalStudioManager.hpp"
 #include "ScrollHelpers.hpp"
 #include "UiOverrideManager.hpp"
 
@@ -261,16 +262,9 @@ std::optional<std::string> CustomContentManager::elementIdFromNode(CCNode* node)
     return std::nullopt;
 }
 
-void CustomContentManager::load() {
-    m_loaded = true;
+void CustomContentManager::fromJson(matjson::Value const& root) {
     m_customMenus.clear();
     m_layerElements.clear();
-
-    auto path = Mod::get()->getSaveDir() / "custom_content.json";
-    auto jsonRes = file::readJson(path);
-    if (!jsonRes) return;
-
-    auto const& root = jsonRes.unwrap();
     if (!root.isObject()) return;
 
     if (root.contains("menus") && root["menus"].isObject()) {
@@ -337,9 +331,7 @@ void CustomContentManager::load() {
     }
 }
 
-void CustomContentManager::save() const {
-    (void)file::createDirectoryAll(Mod::get()->getSaveDir());
-
+matjson::Value CustomContentManager::toJson() const {
     matjson::Value menusObj = matjson::Value::object();
     for (auto const& [id, def] : m_customMenus) {
         matjson::Value m = matjson::Value::object();
@@ -394,10 +386,38 @@ void CustomContentManager::save() const {
     }
 
     matjson::Value root = matjson::Value::object();
-    root["version"] = 2;
+    root["version"] = 3;
     root["menus"] = std::move(menusObj);
     root["layers"] = std::move(layersObj);
+    return root;
+}
 
+void CustomContentManager::load() {
+    m_loaded = true;
+    m_customMenus.clear();
+    m_layerElements.clear();
+
+    auto path = Mod::get()->getSaveDir() / "custom_content.json";
+    auto jsonRes = file::readJson(path);
+    if (!jsonRes) return;
+    fromJson(jsonRes.unwrap());
+}
+
+void CustomContentManager::reloadFromDisk() {
+    m_loaded = false;
+    load();
+}
+
+void CustomContentManager::resetAll() {
+    m_customMenus.clear();
+    m_layerElements.clear();
+    save();
+}
+
+void CustomContentManager::save() const {
+    (void)file::createDirectoryAll(Mod::get()->getSaveDir());
+
+    auto root = toJson();
     auto path = Mod::get()->getSaveDir() / "custom_content.json";
     auto res = file::writeStringSafe(path, root.dump(2));
     if (!res) {
@@ -537,11 +557,17 @@ CCNode* CustomContentManager::buildElementNode(CustomElement const& elem, bool i
     }
 
     if (elem.type == CustomElementType::Text) {
-        std::string fnt = elem.fontFile.empty() ? "bigFont.fnt" : elem.fontFile;
+        std::string fnt = GlobalStudioManager::get().resolveFontPath(
+            elem.fontFile.empty() ? "bigFont.fnt" : elem.fontFile
+        );
         std::string txt = elem.text.empty() ? "Text" : elem.text;
-        auto lbl = CCLabelBMFont::create(txt.c_str(), fnt.c_str());
-        if (!lbl) {
-            lbl = CCLabelBMFont::create(txt.c_str(), "bigFont.fnt");
+        CCLabelBMFont* lbl = nullptr;
+        {
+            GlobalStudioManager::FontHookBypassGuard guard;
+            lbl = CCLabelBMFont::create(txt.c_str(), fnt.c_str());
+            if (!lbl) {
+                lbl = CCLabelBMFont::create(txt.c_str(), "bigFont.fnt");
+            }
         }
         if (lbl) {
             lbl->setAnchorPoint({ 0.5f, 0.5f });
