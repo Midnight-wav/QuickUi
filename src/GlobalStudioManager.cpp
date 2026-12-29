@@ -2141,6 +2141,16 @@ CCArray* GlobalStudioManager::buildMainLevelsDynamicArray() const {
         arr->addObject(soon);
     }
 
+    // 6. Safety guarantee: BoomScrollLayer recycles 3 LevelPage nodes (prev/curr/next) and
+    //    crashes out-of-bounds if dynamicObjects has fewer than 3 entries!
+    while (arr->count() < 3) {
+        if (auto placeholder = buildCreateNewPlaceholderLevel()) {
+            arr->addObject(placeholder);
+        } else {
+            break;
+        }
+    }
+
     return arr;
 }
 

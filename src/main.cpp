@@ -525,17 +525,18 @@ class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
     bool init(int page) {
         int pending = GlobalStudioManager::get().consumePendingMainLevelPage();
         int targetPage = (pending >= 0) ? pending : page;
-        int initPage = (targetPage >= 0 && targetPage <= 22) ? targetPage : 0;
 
+        // Always pass safe page 0 to native LevelSelectLayer::init so GD never indexes
+        // m_dots out-of-bounds if the user hid official levels and reduced the page count!
         s_inLevelSelectInit = true;
-        bool ok = LevelSelectLayer::init(initPage);
+        bool ok = LevelSelectLayer::init(0);
         s_inLevelSelectInit = false;
         if (!ok) return false;
 
         if (m_scrollLayer && m_scrollLayer->m_dynamicObjects && m_scrollLayer->m_dynamicObjects->count() > 0) {
             int maxIdx = static_cast<int>(m_scrollLayer->m_dynamicObjects->count()) - 1;
             int clamped = std::clamp(targetPage, 0, maxIdx);
-            if (clamped != initPage || pending >= 0) {
+            if (clamped != 0) {
                 m_scrollLayer->instantMoveToPage(clamped);
             }
             if (m_backgroundSprite) {
