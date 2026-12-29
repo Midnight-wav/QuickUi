@@ -1951,7 +1951,7 @@ GJGameLevel* GlobalStudioManager::buildDisplayLevelForCustomMain(CustomMainLevel
 GJGameLevel* GlobalStudioManager::buildCreateNewPlaceholderLevel() {
     auto lvl = GJGameLevel::create();
     if (!lvl) return nullptr;
-    lvl->m_levelID = -9999;
+    lvl->m_levelID = 999999;
     lvl->m_levelName = "Create New";
     lvl->m_levelType = GJLevelType::Main;
     lvl->setUserObject("quickui.quickui/create-new-slot", CCBool::create(true));

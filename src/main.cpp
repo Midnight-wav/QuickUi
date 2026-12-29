@@ -9,6 +9,7 @@
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/modify/BoomScrollLayer.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCSpriteFrameCache.hpp>
 #include <Geode/modify/ChallengesPage.hpp>
@@ -488,26 +489,51 @@ class $modify(QuickUiGarageLayer, GJGarageLayer) {
     }
 };
 
+namespace {
+thread_local bool s_inLevelSelectInit = false;
+}
+
+class $modify(QuickUiBoomScrollLayer, BoomScrollLayer) {
+    bool init(
+        CCArray* pages,
+        int offset,
+        bool looped,
+        CCArray* dynamicObjects,
+        DynamicScrollDelegate* delegate
+    ) {
+        if (s_inLevelSelectInit && dynamicObjects != nullptr) {
+            if (auto customArr = GlobalStudioManager::get().buildMainLevelsDynamicArray()) {
+                if (customArr->count() > 0) {
+                    dynamicObjects = customArr;
+                }
+            }
+        }
+        return BoomScrollLayer::init(pages, offset, looped, dynamicObjects, delegate);
+    }
+};
+
 class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
     static void onModify(auto& self) { (void)self.setHookPriority("LevelSelectLayer::init", -100); }
 
     bool init(int page) {
-        if (!LevelSelectLayer::init(page)) return false;
+        int pending = GlobalStudioManager::get().consumePendingMainLevelPage();
+        if (pending >= 0) {
+            page = pending;
+        }
 
-        if (m_scrollLayer) {
-            auto customArr = GlobalStudioManager::get().buildMainLevelsDynamicArray();
-            if (customArr && customArr->count() > 0) {
-                m_scrollLayer->setupDynamicScrolling(customArr, this);
+        s_inLevelSelectInit = true;
+        bool ok = LevelSelectLayer::init(page);
+        s_inLevelSelectInit = false;
+        if (!ok) return false;
 
-                int pending = GlobalStudioManager::get().consumePendingMainLevelPage();
-                int targetPage = (pending >= 0) ? pending : page;
-                int maxIdx = static_cast<int>(customArr->count()) - 1;
-                targetPage = std::clamp(targetPage, 0, maxIdx);
-
-                m_scrollLayer->instantMoveToPage(targetPage);
-                if (m_backgroundSprite) {
-                    m_backgroundSprite->setColor(this->colorForPage(targetPage));
-                }
+        if (m_scrollLayer && m_scrollLayer->m_dynamicObjects && m_scrollLayer->m_dynamicObjects->count() > 0) {
+            int maxIdx = static_cast<int>(m_scrollLayer->m_dynamicObjects->count()) - 1;
+            int clamped = std::clamp(page, 0, maxIdx);
+            if (clamped != page) {
+                m_scrollLayer->instantMoveToPage(clamped);
+            }
+            if (m_backgroundSprite) {
+                m_backgroundSprite->setColor(this->colorForPage(clamped));
             }
         }
 
@@ -534,7 +560,8 @@ class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
                 if (id == -1) return LevelSelectLayer::colorForPage(23);
             }
         }
-        return LevelSelectLayer::colorForPage(page);
+        int safePage = ((page % 24) + 24) % 24;
+        return LevelSelectLayer::colorForPage(safePage);
     }
 };
 
@@ -768,114 +795,95 @@ class $modify(QuickUiLabelBMFont, CCLabelBMFont) {
 };
 
 class $modify(QuickUiLevelPage, LevelPage) {
-    static constexpr auto CREATE_NEW_CARD_ID = "quickui.quickui/create-new-card";
+    static constexpr auto CREATE_NEW_SUBTITLE_ID = "quickui.quickui/create-new-subtitle";
 
-    void cleanupCustomPageVisuals() {
-        if (auto oldCard = this->getChildByID(CREATE_NEW_CARD_ID)) {
-            oldCard->removeFromParent();
+    struct Fields {
+        std::vector<Ref<CCNode>> hiddenForCreateNew;
+        bool tintedNameForCreateNew = false;
+    };
+
+    void restoreCreateNewTweaks() {
+        if (auto sub = this->getChildByID(CREATE_NEW_SUBTITLE_ID)) {
+            sub->removeFromParent();
         }
-        if (m_levelMenu) m_levelMenu->setVisible(true);
-        if (m_levelDisplay) m_levelDisplay->setVisible(true);
-        if (m_levelObjects) {
-            for (auto obj : CCArrayExt<CCObject*>(m_levelObjects)) {
-                if (auto n = typeinfo_cast<CCNode*>(obj)) n->setVisible(true);
-            }
+        if (m_fields->tintedNameForCreateNew && m_nameLabel) {
+            m_nameLabel->setColor({ 255, 255, 255 });
+            m_fields->tintedNameForCreateNew = false;
         }
-        if (m_progressObjects) {
-            for (auto obj : CCArrayExt<CCObject*>(m_progressObjects)) {
-                if (auto n = typeinfo_cast<CCNode*>(obj)) n->setVisible(true);
-            }
+        for (auto const& n : m_fields->hiddenForCreateNew) {
+            if (n) n->setVisible(true);
         }
+        m_fields->hiddenForCreateNew.clear();
     }
 
-    void renderCreateNewCard() {
-        // Hide vanilla level nodes cleanly while on the Create New slot
-        if (m_levelMenu) m_levelMenu->setVisible(false);
-        if (m_levelDisplay) m_levelDisplay->setVisible(false);
-        if (m_levelObjects) {
-            for (auto obj : CCArrayExt<CCObject*>(m_levelObjects)) {
-                if (auto n = typeinfo_cast<CCNode*>(obj)) n->setVisible(false);
+    void hideForCreateNew(CCNode* n) {
+        if (!n || !n->isVisible()) return;
+        n->setVisible(false);
+        m_fields->hiddenForCreateNew.push_back(n);
+    }
+
+    void applyCreateNewCardStyle() {
+        // Keep m_levelMenu & m_levelDisplay 100% NATIVE and CLICKABLE so tapping fires onPlay reliably!
+        if (m_difficultySprite) {
+            if (auto plusFrame = CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName("GJ_plusBtn_001.png")) {
+                m_difficultySprite->setDisplayFrame(plusFrame);
+            }
+        }
+        if (m_nameLabel) {
+            GlobalStudioManager::TextHookBypassGuard guard;
+            m_nameLabel->setString("Create New");
+            m_nameLabel->setColor({ 255, 225, 75 });
+            m_fields->tintedNameForCreateNew = true;
+        }
+
+        // Hide ONLY the stats/progress/coins elements for the Create New slot (recording each so we restore ONLY them!)
+        hideForCreateNew(m_starsSprite);
+        hideForCreateNew(m_starsLabel);
+        hideForCreateNew(m_normalProgressBar);
+        hideForCreateNew(m_practiceProgressBar);
+        hideForCreateNew(m_normalProgressLabel);
+        hideForCreateNew(m_practiceProgressLabel);
+
+        if (m_coins) {
+            for (auto obj : CCArrayExt<CCObject*>(m_coins)) {
+                hideForCreateNew(typeinfo_cast<CCNode*>(obj));
             }
         }
         if (m_progressObjects) {
             for (auto obj : CCArrayExt<CCObject*>(m_progressObjects)) {
-                if (auto n = typeinfo_cast<CCNode*>(obj)) n->setVisible(false);
+                hideForCreateNew(typeinfo_cast<CCNode*>(obj));
             }
         }
-        if (m_coins) {
-            for (auto obj : CCArrayExt<CCObject*>(m_coins)) {
-                if (auto n = typeinfo_cast<CCNode*>(obj)) n->setVisible(false);
-            }
-        }
-        if (auto children = this->getChildren()) {
-            for (auto ch : CCArrayExt<CCNode*>(children)) {
-                if (ch && ch->getID() != CREATE_NEW_CARD_ID) {
-                    ch->setVisible(false);
+
+        // Also hide any orbs label/icon inside m_levelDisplay while leaving m_difficultySprite & m_nameLabel visible
+        if (m_levelDisplay) {
+            if (auto children = m_levelDisplay->getChildren()) {
+                for (auto ch : CCArrayExt<CCNode*>(children)) {
+                    if (!ch || ch == m_difficultySprite || ch == m_nameLabel) continue;
+                    if (typeinfo_cast<CCLabelBMFont*>(ch) || typeinfo_cast<CCSprite*>(ch)) {
+                        hideForCreateNew(ch);
+                    }
                 }
             }
         }
 
+        // Add clean non-interactive hint text below the clickable native card
         auto winSize = CCDirector::get()->getWinSize();
-        auto holder = CCNode::create();
-        holder->setID(CREATE_NEW_CARD_ID);
-        holder->setPosition({ 0.f, 0.f });
-        this->addChild(holder, 20);
+        auto hintHolder = CCNode::create();
+        hintHolder->setID(CREATE_NEW_SUBTITLE_ID);
+        hintHolder->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 28.f });
+        this->addChild(hintHolder, 10);
 
-        auto cardMenu = CCMenu::create();
-        cardMenu->setPosition({ 0.f, 0.f });
-        holder->addChild(cardMenu, 5);
+        auto line1 = CCLabelBMFont::create("Tap the card above to add any GD level!", "goldFont.fnt");
+        line1->limitLabelWidth(340.f, 0.62f, 0.25f);
+        line1->setPosition({ 0.f, 12.f });
+        hintHolder->addChild(line1);
 
-        // Authentic GD rounded main-level card ("Create New")
-        auto cardNode = CCNode::create();
-        cardNode->setContentSize({ 340.f, 96.f });
-
-        auto cardBg = NineSlice::create("GJ_square02.png");
-        cardBg->setContentSize({ 340.f, 96.f });
-        cardBg->setPosition({ 170.f, 48.f });
-        cardBg->setColor({ 180, 235, 255 });
-        cardNode->addChild(cardBg, 0);
-
-        auto innerDark = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
-        innerDark->setScale(0.5f);
-        innerDark->setContentSize({ 656.f, 168.f });
-        innerDark->setPosition({ 170.f, 48.f });
-        innerDark->setColor({ 0, 0, 0 });
-        innerDark->setOpacity(110);
-        cardNode->addChild(innerDark, 1);
-
-        if (auto plusSpr = CCSprite::createWithSpriteFrameName("GJ_plusBtn_001.png")) {
-            plusSpr->setScale(0.95f);
-            plusSpr->setPosition({ 56.f, 48.f });
-            cardNode->addChild(plusSpr, 2);
-        }
-
-        auto titleLbl = CCLabelBMFont::create("Create New", "goldFont.fnt");
-        titleLbl->setScale(0.92f);
-        titleLbl->setAnchorPoint({ 0.f, 0.5f });
-        titleLbl->setPosition({ 102.f, 60.f });
-        cardNode->addChild(titleLbl, 2);
-
-        auto subLbl = CCLabelBMFont::create("Add any GD level to Main Levels!", "bigFont.fnt");
-        subLbl->limitLabelWidth(220.f, 0.36f, 0.14f);
-        subLbl->setAnchorPoint({ 0.f, 0.5f });
-        subLbl->setColor({ 185, 245, 255 });
-        subLbl->setPosition({ 102.f, 32.f });
-        cardNode->addChild(subLbl, 2);
-
-        auto cardBtn = CCMenuItemExt::createSpriteExtra(cardNode, [](CCMenuItemSpriteExtra*) {
-            AddMainLevelPopup::create()->show();
-        });
-        cardBtn->setPosition({ winSize.width / 2.f, winSize.height / 2.f + 42.f });
-        cardMenu->addChild(cardBtn);
-
-        // Secondary quick button underneath: "Hide / Manage Main Levels"
-        auto mgrSpr = ButtonSprite::create("Hide / Manage Main Levels", "goldFont.fnt", "GJ_button_03.png", 0.72f);
-        mgrSpr->setScale(0.68f);
-        auto mgrBtn = CCMenuItemExt::createSpriteExtra(mgrSpr, [](CCMenuItemSpriteExtra*) {
-            GlobalStudioPopup::create(4)->show();
-        });
-        mgrBtn->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 46.f });
-        cardMenu->addChild(mgrBtn);
+        auto line2 = CCLabelBMFont::create("Syncs difficulty, stars, coins & progress automatically", "bigFont.fnt");
+        line2->limitLabelWidth(340.f, 0.34f, 0.14f);
+        line2->setColor({ 175, 240, 255 });
+        line2->setPosition({ 0.f, -12.f });
+        hintHolder->addChild(line2);
     }
 
     void syncCustomMainLevelVisuals(GJGameLevel* level) {
@@ -954,7 +962,7 @@ class $modify(QuickUiLevelPage, LevelPage) {
     bool init(GJGameLevel* level) {
         if (!LevelPage::init(level)) return false;
         if (level && level->getUserObject("quickui.quickui/create-new-slot")) {
-            renderCreateNewCard();
+            applyCreateNewCardStyle();
             return true;
         }
         if (level && level->getUserObject("quickui.quickui/custom-main-id")) {
@@ -966,28 +974,18 @@ class $modify(QuickUiLevelPage, LevelPage) {
     }
 
     void updateDynamicPage(GJGameLevel* level) {
-        // 1. Clean up any QuickUi overrides from the previous level on this recycled LevelPage!
+        // 1. Clean up ONLY QuickUi edits and Create New tweaks from the previous level!
         UiOverrideManager::get().cleanupRecycledLevelPage(this);
-        cleanupCustomPageVisuals();
+        restoreCreateNewTweaks();
 
-        // 2. If this page is our "+ Create New" extra slot, render the Create New card!
+        // 2. ALWAYS call native LevelPage::updateDynamicPage so m_level refcounts & Tower/Coming Soon visibility work 100% natively!
+        LevelPage::updateDynamicPage(level);
+
+        // 3. If this page is our "+ Create New" extra slot, style the native card cleanly in place!
         if (level && level->getUserObject("quickui.quickui/create-new-slot")) {
-            this->m_level = level;
-            renderCreateNewCard();
+            applyCreateNewCardStyle();
             return;
         }
-
-        // Restore visibility of vanilla children if previously hidden by Create New slot
-        if (auto children = this->getChildren()) {
-            for (auto ch : CCArrayExt<CCNode*>(children)) {
-                if (ch && ch->getID() != CREATE_NEW_CARD_ID) {
-                    ch->setVisible(true);
-                }
-            }
-        }
-
-        // 3. Let GD populate the fresh level's vanilla elements
-        LevelPage::updateDynamicPage(level);
 
         // 4. If this is a user-added Custom Main Level, sync its difficulty/name/stars/coins/%!
         if (level && level->getUserObject("quickui.quickui/custom-main-id")) {

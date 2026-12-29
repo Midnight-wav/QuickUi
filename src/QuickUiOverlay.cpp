@@ -467,7 +467,7 @@ void QuickUiOverlay::onOpenLevelStudio(CCObject*) {
         }
     }
 
-    if (level && level->m_levelID.value() != -1 && level->m_levelID.value() != -2 && level->m_levelID.value() != -9999) {
+    if (level && level->m_levelID.value() != -1 && level->m_levelID.value() != -2 && !level->getUserObject("quickui.quickui/create-new-slot")) {
         std::string key = GlobalStudioManager::makeLevelKey(level);
         std::string name = level->m_levelName.empty() ? "Level" : level->m_levelName;
         LevelCustomizePopup::create(key, name)->show();

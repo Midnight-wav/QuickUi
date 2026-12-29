@@ -2152,13 +2152,22 @@ bool AddMainLevelPopup::init(geode::Function<void()> onAdded) {
     });
     m_mainLayer->addChild(searchInput, 4);
 
-    auto boxBg = makeDarkBox({ 404.f, 168.f }, 110);
-    boxBg->setPosition({ m_size.width / 2.f, 110.f });
+    auto boxBg = makeDarkBox({ 404.f, 146.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 122.f });
     m_mainLayer->addChild(boxBg, 1);
 
     m_listHost = CCNode::create();
     m_listHost->setPosition({ 0.f, 0.f });
     m_mainLayer->addChild(m_listHost, 3);
+
+    auto mgrSpr = ButtonSprite::create("Hide / Manage Main Levels", "goldFont.fnt", "GJ_button_03.png", 0.68f);
+    mgrSpr->setScale(0.62f);
+    auto mgrBtn = CCMenuItemExt::createSpriteExtra(mgrSpr, [this](CCMenuItemSpriteExtra*) {
+        this->onClose(nullptr);
+        GlobalStudioPopup::create(4)->show();
+    });
+    mgrBtn->setPosition({ m_size.width / 2.f, 26.f });
+    topMenu->addChild(mgrBtn);
 
     rebuildList();
     return true;
@@ -2230,10 +2239,10 @@ void AddMainLevelPopup::rebuildList() {
         return;
     }
 
-    auto scroll = createSmoothScroll({ 392.f, 158.f }, { 20.f, 31.f }, m_listHost, 3, true);
+    auto scroll = createSmoothScroll({ 392.f, 138.f }, { 20.f, 53.f }, m_listHost, 3, true);
     float innerW = scroll->getContentSize().width;
     float rowH = 36.f;
-    float totalH = std::max(158.f, static_cast<float>(levels.size()) * rowH + 6.f);
+    float totalH = std::max(138.f, static_cast<float>(levels.size()) * rowH + 6.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto menu = ScrollFriendlyMenu::create();
