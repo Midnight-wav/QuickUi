@@ -22,8 +22,29 @@ struct UiOverride {
     std::string customImageFile;
     bool keepAspectRatio = true;
 
+    // v2.0: scale, position offset, rotation, and optional text/font override
+    float scaleMultiplier = 1.0f;
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float rotation = 0.0f;
+    bool hidden = false;
+    std::string customText;
+    std::string customFont;
+
+    bool hasTransform() const {
+        return std::abs(scaleMultiplier - 1.0f) > 0.005f
+            || std::abs(offsetX) > 0.25f
+            || std::abs(offsetY) > 0.25f
+            || std::abs(rotation) > 0.25f
+            || hidden;
+    }
+
+    bool hasTextOverride() const {
+        return !customText.empty() || !customFont.empty();
+    }
+
     bool isActive() const {
-        return mode != OverrideMode::None;
+        return mode != OverrideMode::None || hasTransform() || hasTextOverride();
     }
 };
 
@@ -31,8 +52,11 @@ struct EditableTarget {
     std::string key;
     std::string displayName;
     cocos2d::CCNode* node = nullptr;
-    cocos2d::CCLayer* layer = nullptr;
+    cocos2d::CCNode* container = nullptr;
     bool isBackground = false;
+    bool isCustomElement = false;
+    std::string customElementId;
+    std::string hostLayerName;
 };
 
 class UiOverrideManager {
@@ -50,51 +74,46 @@ public:
     asp::fs::Path getImagesDir() const;
     asp::fs::Path getOverridesPath() const;
 
-    // Copies & validates an image file into QuickUi's persistent save dir.
-    // Returns the stored filename (relative to images dir) on success.
     geode::Result<std::string> importCustomImage(
         std::string const& key,
         asp::fs::Path const& sourcePath
     );
 
-    // Decodes a PNG/JPG image directly from disk into a fresh CCSprite.
     static cocos2d::CCSprite* createSpriteFromImagePath(asp::fs::Path const& path);
 
-    // Creates a faithful visual preview clone of the target element (untinted original if requested).
     static cocos2d::CCNode* createPreviewNode(
         EditableTarget const& target,
         cocos2d::CCSize const& maxBox,
         bool untintedOriginal = false
     );
 
-    // Applies a tint color + opacity recursively to a preview node.
     static void applyTintToPreview(
         cocos2d::CCNode* node,
         cocos2d::ccColor3B color,
         uint8_t opacity
     );
 
-    // Applies or restores overrides on live Cocos2d nodes.
+    // Applies saved override OR an ad-hoc live preview override (without saving to disk).
     void applyOverrideToTarget(EditableTarget const& target);
+    void applyLiveOverrideToTarget(
+        EditableTarget const& target,
+        UiOverride const& ov,
+        std::optional<asp::fs::Path> const& unsavedImagePath = std::nullopt
+    );
     void restoreTarget(EditableTarget const& target);
-    void applyAllForLayer(cocos2d::CCLayer* layer, std::string const& layerName);
-    void resetAllForLayer(cocos2d::CCLayer* layer, std::string const& layerName);
+    void applyAllForLayer(cocos2d::CCNode* container, std::string const& layerName);
+    void resetAllForLayer(cocos2d::CCNode* container, std::string const& layerName);
 
-    // Enforces MenuLayer's background override against MenuGameLayer's color animation.
     void enforceMenuGameBackground(cocos2d::CCLayer* menuGameLayer);
+    void applyLoadingLayerOverrides(cocos2d::CCLayer* loadingLayer);
 
-    // Discovers all editable UI elements + background on a layer.
     static std::vector<EditableTarget> discoverEditableTargets(
-        cocos2d::CCLayer* layer,
+        cocos2d::CCNode* container,
         std::string const& layerName
     );
 
-    // Computes an accurate world-space bounding box for any node.
     static cocos2d::CCRect getWorldBoundingBox(cocos2d::CCNode* node);
-
-    // Converts a node ID like "daily-chest-button" into "Daily Chest".
     static std::string prettifyName(std::string const& rawId);
-
     static bool isQuickUiInternalNode(cocos2d::CCNode* node);
 
 private:

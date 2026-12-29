@@ -1,6 +1,7 @@
 #include "UiOverrideManager.hpp"
 
 #include <Geode/binding/MenuGameLayer.hpp>
+#include <Geode/binding/TextArea.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/string.hpp>
 #include <algorithm>
@@ -41,9 +42,14 @@ public:
     CCSize origContentSize = CCSizeZero;
     float origScaleX = 1.f;
     float origScaleY = 1.f;
+    CCPoint origPosition = CCPointZero;
+    float origRotation = 0.f;
     bool origVisible = true;
     ccColor3B origColor = { 255, 255, 255 };
     GLubyte origOpacity = 255;
+
+    std::string origLabelText;
+    std::string origLabelFont;
 
     CCSize origVisualSize = CCSizeZero;
     CCPoint origVisualCenter = CCPointZero;
@@ -94,6 +100,8 @@ QuickUiOriginalState* ensureOriginalState(EditableTarget const& target) {
     state->origContentSize = node->getContentSize();
     state->origScaleX = node->getScaleX();
     state->origScaleY = node->getScaleY();
+    state->origPosition = node->getPosition();
+    state->origRotation = node->getRotation();
 
     if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(node)) {
         state->origColor = rgba->getColor();
@@ -109,7 +117,6 @@ QuickUiOriginalState* ensureOriginalState(EditableTarget const& target) {
             } else {
                 state->origVisualSize = item->getContentSize();
             }
-            // Center of the normal image in item's local space
             auto pos = normal->getPosition();
             auto anchor = normal->getAnchorPoint();
             state->origVisualCenter = ccp(
@@ -122,6 +129,8 @@ QuickUiOriginalState* ensureOriginalState(EditableTarget const& target) {
         }
     } else if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
         state->isLabel = true;
+        if (auto s = label->getString()) state->origLabelText = s;
+        if (auto f = label->getFntFile()) state->origLabelFont = f;
         state->origVisualSize = label->getContentSize();
         state->origVisualCenter = label->getContentSize() / 2.f;
     } else if (auto spr = typeinfo_cast<CCSprite*>(node)) {
@@ -187,7 +196,6 @@ OverrideMode stringToMode(std::string const& s) {
     return OverrideMode::None;
 }
 
-// Clones a visual CCNode subtree cleanly for popup previews (using original state if available).
 CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
     if (!src || UiOverrideManager::isQuickUiInternalNode(src)) return nullptr;
 
@@ -195,7 +203,6 @@ CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
         ? typeinfo_cast<QuickUiOriginalState*>(src->getUserObject(ORIGINAL_STATE_KEY))
         : nullptr;
 
-    // Helper to look up original color/opacity of any node from its own or parent backup
     auto findOriginalColor = [&](CCNode* n, ccColor3B fallbackColor, GLubyte fallbackOpacity) -> std::pair<ccColor3B, GLubyte> {
         if (origState) {
             for (auto const& b : origState->childBackups) {
@@ -206,18 +213,26 @@ CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
     };
 
     if (auto label = typeinfo_cast<CCLabelBMFont*>(src)) {
-        auto clone = CCLabelBMFont::create(label->getString(), label->getFntFile());
+        std::string txt = (useOriginal && origState && !origState->origLabelText.empty())
+            ? origState->origLabelText
+            : (label->getString() ? std::string(label->getString()) : "");
+        std::string fnt = (useOriginal && origState && !origState->origLabelFont.empty())
+            ? origState->origLabelFont
+            : (label->getFntFile() ? std::string(label->getFntFile()) : "bigFont.fnt");
+        auto clone = CCLabelBMFont::create(txt.c_str(), fnt.c_str());
         if (!clone) return nullptr;
         if (useOriginal && origState) {
             clone->setColor(origState->origColor);
             clone->setOpacity(origState->origOpacity);
+            clone->setScaleX(origState->origScaleX);
+            clone->setScaleY(origState->origScaleY);
         } else {
             clone->setColor(label->getColor());
             clone->setOpacity(label->getOpacity());
+            clone->setScaleX(label->getScaleX());
+            clone->setScaleY(label->getScaleY());
         }
-        clone->setScaleX(label->getScaleX());
-        clone->setScaleY(label->getScaleY());
-        clone->setRotation(label->getRotation());
+        clone->setRotation(useOriginal && origState ? origState->origRotation : label->getRotation());
         return clone;
     }
 
@@ -258,7 +273,7 @@ CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
         }
         clone->setFlipX(spr->isFlipX());
         clone->setFlipY(spr->isFlipY());
-        clone->setRotation(spr->getRotation());
+        clone->setRotation(useOriginal && origState ? origState->origRotation : spr->getRotation());
 
         if (auto children = spr->getChildren()) {
             for (auto child : CCArrayExt<CCNode*>(children)) {
@@ -275,7 +290,6 @@ CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
         return clone;
     }
 
-    // Generic container (e.g. CCMenuItemSprite or wrapper CCNode)
     auto container = CCNode::create();
     container->setContentSize(src->getContentSize());
     container->setAnchorPoint({ 0.5f, 0.5f });
@@ -302,7 +316,6 @@ CCNode* cloneNodeForPreview(CCNode* src, bool useOriginal) {
             auto normalClone = cloneNodeForPreview(normal, useOriginal);
             if (normalClone) {
                 if (useOriginal && origState) {
-                    // Restore original colors on the cloned tree from origState backups
                     auto restoreColorsFromBackup = [&](CCNode* origNode, CCNode* clonedNode, auto&& self) -> void {
                         if (!origNode || !clonedNode) return;
                         if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(clonedNode)) {
@@ -373,7 +386,6 @@ CCNode* createBackgroundPreview(CCSize const& maxBox, UiOverride const* ov) {
         }
     }
 
-    // Authentic GD background thumbnail using GJ_gradientBG.png
     CCSprite* bg = CCSprite::create("GJ_gradientBG.png");
     if (!bg) {
         bg = CCSprite::create("icon-bg.png"_spr);
@@ -381,7 +393,6 @@ CCNode* createBackgroundPreview(CCSize const& maxBox, UiOverride const* ov) {
     if (!bg) return CCNode::create();
 
     bg->setAnchorPoint({ 0.5f, 0.5f });
-    // Target 16:9 aspect ratio inside maxBox
     float aspect = 16.f / 9.f;
     float w = maxBox.width;
     float h = w / aspect;
@@ -399,8 +410,7 @@ CCNode* createBackgroundPreview(CCSize const& maxBox, UiOverride const* ov) {
         bg->setColor(ov->tintColor);
         bg->setOpacity(ov->opacity);
     } else {
-        // Default vibrant GD Menu purple-blue tint
-        bg->setColor({ 180, 45, 220 });
+        bg->setColor({ 0, 102, 255 });
         bg->setOpacity(255);
     }
     return bg;
@@ -464,6 +474,27 @@ void UiOverrideManager::load() {
         if (val.contains("keepAspectRatio") && val["keepAspectRatio"].isBool()) {
             ov.keepAspectRatio = val["keepAspectRatio"].asBool().unwrapOr(true);
         }
+        if (val.contains("scaleMultiplier") && val["scaleMultiplier"].isNumber()) {
+            ov.scaleMultiplier = std::clamp(static_cast<float>(val["scaleMultiplier"].asDouble().unwrapOr(1.0)), 0.1f, 4.0f);
+        }
+        if (val.contains("offsetX") && val["offsetX"].isNumber()) {
+            ov.offsetX = static_cast<float>(val["offsetX"].asDouble().unwrapOr(0.0));
+        }
+        if (val.contains("offsetY") && val["offsetY"].isNumber()) {
+            ov.offsetY = static_cast<float>(val["offsetY"].asDouble().unwrapOr(0.0));
+        }
+        if (val.contains("rotation") && val["rotation"].isNumber()) {
+            ov.rotation = static_cast<float>(val["rotation"].asDouble().unwrapOr(0.0));
+        }
+        if (val.contains("hidden") && val["hidden"].isBool()) {
+            ov.hidden = val["hidden"].asBool().unwrapOr(false);
+        }
+        if (val.contains("customText") && val["customText"].isString()) {
+            ov.customText = val["customText"].asString().unwrapOr("");
+        }
+        if (val.contains("customFont") && val["customFont"].isString()) {
+            ov.customFont = val["customFont"].asString().unwrapOr("");
+        }
 
         if (ov.isActive()) {
             m_overrides[key] = std::move(ov);
@@ -485,11 +516,18 @@ void UiOverrideManager::save() const {
         obj["opacity"] = static_cast<int>(ov.opacity);
         obj["customImageFile"] = ov.customImageFile;
         obj["keepAspectRatio"] = ov.keepAspectRatio;
+        obj["scaleMultiplier"] = static_cast<double>(ov.scaleMultiplier);
+        obj["offsetX"] = static_cast<double>(ov.offsetX);
+        obj["offsetY"] = static_cast<double>(ov.offsetY);
+        obj["rotation"] = static_cast<double>(ov.rotation);
+        obj["hidden"] = ov.hidden;
+        if (!ov.customText.empty()) obj["customText"] = ov.customText;
+        if (!ov.customFont.empty()) obj["customFont"] = ov.customFont;
         entries[key] = std::move(obj);
     }
 
     matjson::Value root = matjson::Value::object();
-    root["version"] = 1;
+    root["version"] = 2;
     root["overrides"] = std::move(entries);
 
     auto res = file::writeStringSafe(getOverridesPath(), root.dump(2));
@@ -563,7 +601,6 @@ Result<std::string> UiOverrideManager::importCustomImage(
         return Err("Selected image file is empty");
     }
 
-    // Validate image decodability with CCImage
     auto testImage = new CCImage();
     bool decoded = testImage->initWithImageData(
         const_cast<uint8_t*>(bytes.data()),
@@ -669,7 +706,6 @@ void UiOverrideManager::restoreTarget(EditableTarget const& target) {
     auto node = target.node;
     if (!node) return;
 
-    // Remove custom sprites if present
     if (auto customSpr = node->getChildByID(CUSTOM_SPRITE_ID)) {
         customSpr->removeFromParent();
     }
@@ -688,12 +724,24 @@ void UiOverrideManager::restoreTarget(EditableTarget const& target) {
                 spr->setTexture(state->origTexture);
                 spr->setTextureRect(state->origTextureRect, state->origRectRotated, state->origContentSize);
             }
-            spr->setScaleX(state->origScaleX);
-            spr->setScaleY(state->origScaleY);
         }
     }
 
+    if (state->isLabel) {
+        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
+            if (!state->origLabelFont.empty()) {
+                lbl->setFntFile(state->origLabelFont.c_str());
+            }
+            lbl->setString(state->origLabelText.c_str());
+        }
+    }
+
+    node->setScaleX(state->origScaleX);
+    node->setScaleY(state->origScaleY);
+    node->setPosition(state->origPosition);
+    node->setRotation(state->origRotation);
     node->setVisible(state->origVisible);
+
     if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(node)) {
         rgba->setColor(state->origColor);
         rgba->setOpacity(state->origOpacity);
@@ -710,166 +758,200 @@ void UiOverrideManager::restoreTarget(EditableTarget const& target) {
 }
 
 void UiOverrideManager::applyOverrideToTarget(EditableTarget const& target) {
+    auto ovOpt = getOverride(target.key);
+    if (!ovOpt || !ovOpt->isActive()) {
+        restoreTarget(target);
+        return;
+    }
+    applyLiveOverrideToTarget(target, *ovOpt, std::nullopt);
+}
+
+void UiOverrideManager::applyLiveOverrideToTarget(
+    EditableTarget const& target,
+    UiOverride const& ov,
+    std::optional<asp::fs::Path> const& unsavedImagePath
+) {
     auto node = target.node;
     if (!node) return;
 
     auto state = ensureOriginalState(target);
     if (!state) return;
 
-    // Always restore cleanly first so transitions between Tint / CustomImage / Reset are exact
     restoreTarget(target);
 
-    auto ovOpt = getOverride(target.key);
-    if (!ovOpt || !ovOpt->isActive()) {
+    if (!ov.isActive() && !unsavedImagePath.has_value()) {
         return;
     }
-    auto const& ov = *ovOpt;
+
+    float scaleMult = std::clamp(ov.scaleMultiplier, 0.1f, 4.0f);
+
+    // Apply hidden flag
+    if (ov.hidden && !target.isBackground) {
+        node->setVisible(false);
+        return;
+    }
+
+    // Apply position offset & rotation (for non-background nodes)
+    if (!target.isBackground) {
+        node->setPosition({
+            state->origPosition.x + ov.offsetX,
+            state->origPosition.y + ov.offsetY
+        });
+        node->setRotation(state->origRotation + ov.rotation);
+    }
+
+    // Apply label text & font override if target is a CCLabelBMFont
+    if (state->isLabel && ov.hasTextOverride()) {
+        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(node)) {
+            if (!ov.customFont.empty()) {
+                lbl->setFntFile(ov.customFont.c_str());
+            }
+            if (!ov.customText.empty()) {
+                lbl->setString(ov.customText.c_str());
+            }
+        }
+    }
+
+    if (ov.mode == OverrideMode::CustomImage) {
+        asp::fs::Path imgPath;
+        if (unsavedImagePath.has_value()) {
+            imgPath = *unsavedImagePath;
+        } else if (!ov.customImageFile.empty()) {
+            imgPath = getImagesDir() / ov.customImageFile;
+        }
+
+        auto customSpr = !imgPath.empty() ? createSpriteFromImagePath(imgPath) : nullptr;
+        if (customSpr) {
+            auto sprSize = customSpr->getContentSize();
+            if (sprSize.width > 0.f && sprSize.height > 0.f) {
+                if (target.isBackground) {
+                    if (auto parent = node->getParent()) {
+                        node->stopAllActions();
+                        node->setVisible(false);
+
+                        auto winSize = CCDirector::get()->getWinSize();
+                        customSpr->setID(CUSTOM_BG_ID);
+                        customSpr->setAnchorPoint({ 0.5f, 0.5f });
+                        customSpr->setPosition(winSize / 2.f);
+
+                        float sx = winSize.width / sprSize.width;
+                        float sy = winSize.height / sprSize.height;
+                        if (ov.keepAspectRatio) {
+                            customSpr->setScale(std::max(sx, sy) * scaleMult);
+                        } else {
+                            customSpr->setScaleX(sx * scaleMult);
+                            customSpr->setScaleY(sy * scaleMult);
+                        }
+                        customSpr->setOpacity(ov.opacity);
+                        parent->addChild(customSpr, node->getZOrder());
+                        return;
+                    }
+                } else if (state->isMenuItemSprite) {
+                    if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) {
+                        if (auto normal = item->getNormalImage()) normal->setVisible(false);
+                        if (auto sel = item->getSelectedImage()) sel->setVisible(false);
+                        if (auto dis = item->getDisabledImage()) dis->setVisible(false);
+
+                        CCSize targetBox = state->origVisualSize;
+                        if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                            targetBox = CCSize(42.f, 42.f);
+                        }
+
+                        float sx = (targetBox.width / sprSize.width) * scaleMult;
+                        float sy = (targetBox.height / sprSize.height) * scaleMult;
+                        if (ov.keepAspectRatio) {
+                            customSpr->setScale(std::min(sx, sy));
+                        } else {
+                            customSpr->setScaleX(sx);
+                            customSpr->setScaleY(sy);
+                        }
+
+                        customSpr->setID(CUSTOM_SPRITE_ID);
+                        customSpr->setAnchorPoint({ 0.5f, 0.5f });
+                        customSpr->setPosition(state->origVisualCenter);
+                        customSpr->setOpacity(ov.opacity);
+                        item->addChild(customSpr, 10);
+                        return;
+                    }
+                } else if (state->isLabel) {
+                    if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) {
+                        if (auto children = label->getChildren()) {
+                            for (auto child : CCArrayExt<CCNode*>(children)) {
+                                child->setVisible(false);
+                            }
+                        }
+
+                        CCSize targetBox = state->origVisualSize;
+                        if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                            targetBox = CCSize(80.f, 24.f);
+                        }
+
+                        float sx = (targetBox.width / sprSize.width) * scaleMult;
+                        float sy = (targetBox.height / sprSize.height) * scaleMult;
+                        if (ov.keepAspectRatio) {
+                            customSpr->setScale(std::min(sx, sy));
+                        } else {
+                            customSpr->setScaleX(sx);
+                            customSpr->setScaleY(sy);
+                        }
+
+                        customSpr->setID(CUSTOM_SPRITE_ID);
+                        customSpr->setAnchorPoint({ 0.5f, 0.5f });
+                        customSpr->setPosition(state->origVisualCenter);
+                        customSpr->setOpacity(ov.opacity);
+                        label->addChild(customSpr, 10);
+                        return;
+                    }
+                } else if (state->isStandaloneSprite) {
+                    if (auto spr = typeinfo_cast<CCSprite*>(node)) {
+                        if (auto tex = customSpr->getTexture()) {
+                            spr->setTexture(tex);
+                            spr->setTextureRect(CCRect(0.f, 0.f, sprSize.width, sprSize.height), false, sprSize);
+                            spr->setColor({ 255, 255, 255 });
+                            spr->setOpacity(ov.opacity);
+
+                            CCSize targetBox = state->origVisualSize;
+                            if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
+                                targetBox = sprSize;
+                            }
+
+                            float signX = state->origScaleX < 0.f ? -1.f : 1.f;
+                            float signY = state->origScaleY < 0.f ? -1.f : 1.f;
+                            float sx = (targetBox.width / sprSize.width) * scaleMult;
+                            float sy = (targetBox.height / sprSize.height) * scaleMult;
+                            if (ov.keepAspectRatio) {
+                                float fit = std::min(sx, sy);
+                                spr->setScaleX(signX * fit);
+                                spr->setScaleY(signY * fit);
+                            } else {
+                                spr->setScaleX(signX * sx);
+                                spr->setScaleY(signY * sy);
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Non-custom-image scale multiplier
+    if (!target.isBackground) {
+        node->setScaleX(state->origScaleX * scaleMult);
+        node->setScaleY(state->origScaleY * scaleMult);
+    }
 
     if (ov.mode == OverrideMode::Tint) {
         if (target.isBackground) {
             node->stopAllActions();
         }
         applyTintRecursive(node, ov.tintColor, ov.opacity);
-        return;
-    }
-
-    if (ov.mode == OverrideMode::CustomImage && !ov.customImageFile.empty()) {
-        auto imgPath = getImagesDir() / ov.customImageFile;
-        auto customSpr = createSpriteFromImagePath(imgPath);
-        if (!customSpr) {
-            log::warn("QuickUi: failed to load custom image {} for {}", ov.customImageFile, target.key);
-            return;
-        }
-
-        auto sprSize = customSpr->getContentSize();
-        if (sprSize.width <= 0.f || sprSize.height <= 0.f) return;
-
-        if (target.isBackground) {
-            auto parent = node->getParent();
-            if (!parent) return;
-
-            node->stopAllActions();
-            node->setVisible(false);
-
-            auto winSize = CCDirector::get()->getWinSize();
-            customSpr->setID(CUSTOM_BG_ID);
-            customSpr->setAnchorPoint({ 0.5f, 0.5f });
-            customSpr->setPosition(winSize / 2.f);
-
-            float sx = winSize.width / sprSize.width;
-            float sy = winSize.height / sprSize.height;
-            if (ov.keepAspectRatio) {
-                // Aspect-fill (cover) so custom wallpapers always fill the whole screen with zero black bars
-                float cover = std::max(sx, sy);
-                customSpr->setScale(cover);
-            } else {
-                customSpr->setScaleX(sx);
-                customSpr->setScaleY(sy);
-            }
-            customSpr->setOpacity(ov.opacity);
-            parent->addChild(customSpr, node->getZOrder());
-            return;
-        }
-
-        if (state->isMenuItemSprite) {
-            auto item = typeinfo_cast<CCMenuItemSprite*>(node);
-            if (!item) return;
-
-            if (auto normal = item->getNormalImage()) normal->setVisible(false);
-            if (auto sel = item->getSelectedImage()) sel->setVisible(false);
-            if (auto dis = item->getDisabledImage()) dis->setVisible(false);
-
-            CCSize targetBox = state->origVisualSize;
-            if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
-                targetBox = CCSize(42.f, 42.f);
-            }
-
-            float sx = targetBox.width / sprSize.width;
-            float sy = targetBox.height / sprSize.height;
-            if (ov.keepAspectRatio) {
-                customSpr->setScale(std::min(sx, sy));
-            } else {
-                customSpr->setScaleX(sx);
-                customSpr->setScaleY(sy);
-            }
-
-            customSpr->setID(CUSTOM_SPRITE_ID);
-            customSpr->setAnchorPoint({ 0.5f, 0.5f });
-            customSpr->setPosition(state->origVisualCenter);
-            customSpr->setOpacity(ov.opacity);
-            item->addChild(customSpr, 10);
-            return;
-        }
-
-        if (state->isLabel) {
-            auto label = typeinfo_cast<CCLabelBMFont*>(node);
-            if (!label) return;
-
-            if (auto children = label->getChildren()) {
-                for (auto child : CCArrayExt<CCNode*>(children)) {
-                    child->setVisible(false);
-                }
-            }
-
-            CCSize targetBox = state->origVisualSize;
-            if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
-                targetBox = CCSize(80.f, 24.f);
-            }
-
-            float sx = targetBox.width / sprSize.width;
-            float sy = targetBox.height / sprSize.height;
-            if (ov.keepAspectRatio) {
-                customSpr->setScale(std::min(sx, sy));
-            } else {
-                customSpr->setScaleX(sx);
-                customSpr->setScaleY(sy);
-            }
-
-            customSpr->setID(CUSTOM_SPRITE_ID);
-            customSpr->setAnchorPoint({ 0.5f, 0.5f });
-            customSpr->setPosition(state->origVisualCenter);
-            customSpr->setOpacity(ov.opacity);
-            label->addChild(customSpr, 10);
-            return;
-        }
-
-        if (state->isStandaloneSprite) {
-            auto spr = typeinfo_cast<CCSprite*>(node);
-            if (!spr) return;
-
-            auto tex = customSpr->getTexture();
-            if (!tex) return;
-
-            spr->setTexture(tex);
-            spr->setTextureRect(CCRect(0.f, 0.f, sprSize.width, sprSize.height), false, sprSize);
-            spr->setColor({ 255, 255, 255 });
-            spr->setOpacity(ov.opacity);
-
-            CCSize targetBox = state->origVisualSize;
-            if (targetBox.width <= 1.f || targetBox.height <= 1.f) {
-                targetBox = sprSize;
-            }
-
-            float signX = state->origScaleX < 0.f ? -1.f : 1.f;
-            float signY = state->origScaleY < 0.f ? -1.f : 1.f;
-            float sx = targetBox.width / sprSize.width;
-            float sy = targetBox.height / sprSize.height;
-            if (ov.keepAspectRatio) {
-                float fit = std::min(sx, sy);
-                spr->setScaleX(signX * fit);
-                spr->setScaleY(signY * fit);
-            } else {
-                spr->setScaleX(signX * sx);
-                spr->setScaleY(signY * sy);
-            }
-            return;
-        }
     }
 }
 
-void UiOverrideManager::applyAllForLayer(CCLayer* layer, std::string const& layerName) {
-    if (!layer) return;
-    auto targets = discoverEditableTargets(layer, layerName);
+void UiOverrideManager::applyAllForLayer(CCNode* container, std::string const& layerName) {
+    if (!container) return;
+    auto targets = discoverEditableTargets(container, layerName);
     for (auto const& target : targets) {
         if (hasOverride(target.key)) {
             applyOverrideToTarget(target);
@@ -877,16 +959,15 @@ void UiOverrideManager::applyAllForLayer(CCLayer* layer, std::string const& laye
     }
 }
 
-void UiOverrideManager::resetAllForLayer(CCLayer* layer, std::string const& layerName) {
-    if (!layer) return;
+void UiOverrideManager::resetAllForLayer(CCNode* container, std::string const& layerName) {
+    if (!container) return;
 
-    auto targets = discoverEditableTargets(layer, layerName);
+    auto targets = discoverEditableTargets(container, layerName);
     for (auto const& target : targets) {
         restoreTarget(target);
         removeOverride(target.key);
     }
 
-    // Also clear any saved overrides with this layer's prefix even if the node wasn't currently visible
     std::string prefix = layerName + "::";
     std::vector<std::string> toRemove;
     for (auto const& [key, _] : m_overrides) {
@@ -926,9 +1007,32 @@ void UiOverrideManager::enforceMenuGameBackground(CCLayer* menuGameLayer) {
             bgTarget.key = "MenuLayer::__background__";
             bgTarget.displayName = "Background";
             bgTarget.node = bgNode;
-            bgTarget.layer = menuGameLayer;
+            bgTarget.container = menuGameLayer;
             bgTarget.isBackground = true;
+            bgTarget.hostLayerName = "MenuLayer";
             applyOverrideToTarget(bgTarget);
+        }
+    }
+}
+
+void UiOverrideManager::applyLoadingLayerOverrides(CCLayer* loadingLayer) {
+    if (!loadingLayer) return;
+
+    // Apply all standard LoadingLayer overrides (bg-texture, gd-logo, robtop-logo, cocos2d-logo, fmod-logo, loading-text, progress-slider)
+    applyAllForLayer(loadingLayer, "LoadingLayer");
+
+    // Also handle LoadingLayer::loading-text -> TextArea fallback if user customized loading text
+    if (auto ovOpt = getOverride("LoadingLayer::loading-text"); ovOpt && ovOpt->isActive()) {
+        if (auto textArea = typeinfo_cast<TextArea*>(loadingLayer->getChildByID("text-area"))) {
+            if (!ovOpt->customText.empty()) {
+                textArea->setString(ovOpt->customText);
+            }
+            if (ovOpt->mode == OverrideMode::Tint) {
+                applyTintRecursive(textArea, ovOpt->tintColor, ovOpt->opacity);
+            }
+            if (ovOpt->hidden) {
+                textArea->setVisible(false);
+            }
         }
     }
 }
@@ -942,7 +1046,6 @@ bool UiOverrideManager::isQuickUiInternalNode(CCNode* node) {
 CCRect UiOverrideManager::getWorldBoundingBox(CCNode* node) {
     if (!node) return CCRectZero;
 
-    // For CCMenuItemSprite, prefer normalImage's visual bounds if visible, or custom sprite if active
     CCNode* measureNode = node;
     if (auto item = typeinfo_cast<CCMenuItemSprite*>(node)) {
         if (auto customSpr = item->getChildByID(CUSTOM_SPRITE_ID); customSpr && customSpr->isVisible()) {
@@ -984,8 +1087,13 @@ CCRect UiOverrideManager::getWorldBoundingBox(CCNode* node) {
 }
 
 std::string UiOverrideManager::prettifyName(std::string const& rawId) {
-    if (rawId == "__background__") return "Background";
-    if (rawId == "main-title") return "Geometry Dash Title";
+    if (rawId == "__background__" || rawId == "bg-texture") return "Background";
+    if (rawId == "main-title" || rawId == "gd-logo") return "Geometry Dash Logo";
+    if (rawId == "robtop-logo") return "RobTop Games Logo";
+    if (rawId == "cocos2d-logo") return "Cocos2d Logo";
+    if (rawId == "fmod-logo") return "FMOD Logo";
+    if (rawId == "progress-slider") return "Loading Progress Bar";
+    if (rawId == "loading-text" || rawId == "text-area") return "Loading Text";
     if (rawId == "player-username") return "Player Username";
     if (rawId == "play-button") return "Play Button";
     if (rawId == "icon-kit-button") return "Icon Kit Button";
@@ -997,12 +1105,12 @@ std::string UiOverrideManager::prettifyName(std::string const& rawId) {
     if (rawId == "stats-button") return "Stats Button";
     if (rawId == "newgrounds-button") return "Newgrounds Button";
     if (rawId == "close-button") return "Exit Button";
+    if (rawId == "back-button") return "Back Button";
     if (rawId == "more-games-button") return "More Games Button";
     if (rawId == "news-button") return "News / More Games";
     if (rawId == "robtop-logo-button") return "RobTop Logo";
     if (rawId == "geode.loader/geode-button") return "Geode Button";
 
-    // Strip mod prefix like "mod.id/" if present
     std::string cleaned = rawId;
     if (auto slash = cleaned.rfind('/'); slash != std::string::npos) {
         cleaned = cleaned.substr(slash + 1);
@@ -1029,11 +1137,11 @@ std::string UiOverrideManager::prettifyName(std::string const& rawId) {
 }
 
 std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
-    CCLayer* layer,
+    CCNode* container,
     std::string const& layerName
 ) {
     std::vector<EditableTarget> targets;
-    if (!layer) return targets;
+    if (!container) return targets;
 
     std::unordered_map<std::string, int> usedKeys;
     auto makeUniqueKey = [&](std::string const& base) {
@@ -1042,17 +1150,21 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         return idx == 0 ? base : fmt::format("{}#{}", base, idx);
     };
 
-    // 1. Background target
+    // 1. Background target (works on MenuLayer, LoadingLayer, standard CCLayers, and FLAlertLayer popups!)
     CCNode* bgNode = nullptr;
     if (layerName == "MenuLayer") {
-        CCNode* bgLayer = layer->getChildByID("main-menu-bg");
-        if (!bgLayer) bgLayer = layer->getChildByType<MenuGameLayer>(0);
+        CCNode* bgLayer = container->getChildByID("main-menu-bg");
+        if (!bgLayer) bgLayer = container->getChildByType<MenuGameLayer>(0);
         if (bgLayer) {
             bgNode = bgLayer->getChildByID("background");
             if (!bgNode) bgNode = bgLayer->getChildByType<CCSprite>(0);
         }
+    } else if (layerName == "LoadingLayer") {
+        bgNode = container->getChildByID("bg-texture");
+        if (!bgNode) bgNode = container->getChildByID("background");
     } else {
-        bgNode = layer->getChildByID("background");
+        bgNode = container->getChildByID("background");
+        if (!bgNode) bgNode = container->getChildByType<CCScale9Sprite>(0);
     }
 
     if (bgNode) {
@@ -1060,8 +1172,9 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         bgTarget.key = makeUniqueKey(layerName + "::__background__");
         bgTarget.displayName = "Background";
         bgTarget.node = bgNode;
-        bgTarget.layer = layer;
+        bgTarget.container = container;
         bgTarget.isBackground = true;
+        bgTarget.hostLayerName = layerName;
         targets.push_back(std::move(bgTarget));
     }
 
@@ -1069,8 +1182,11 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
     CCRect screenRect(-20.f, -20.f, winSize.width + 40.f, winSize.height + 40.f);
 
     auto tryAddTarget = [&](CCNode* node, std::string const& rawId, std::string const& fallbackBase) {
-        if (!node || !node->isVisible() || isQuickUiInternalNode(node)) return;
+        if (!node || isQuickUiInternalNode(node)) return;
         if (node == bgNode) return;
+        if (!node->isVisible() && !UiOverrideManager::get().hasOverride(layerName + "::" + (!rawId.empty() ? rawId : fallbackBase))) {
+            return;
+        }
 
         auto rect = getWorldBoundingBox(node);
         if (rect.size.width < 8.f || rect.size.height < 8.f) return;
@@ -1081,13 +1197,14 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         t.key = makeUniqueKey(layerName + "::" + idPart);
         t.displayName = prettifyName(idPart);
         t.node = node;
-        t.layer = layer;
+        t.container = container;
         t.isBackground = false;
+        t.hostLayerName = layerName;
         targets.push_back(std::move(t));
     };
 
-    // 2. Walk direct children of the layer
-    auto children = layer->getChildren();
+    // 2. Walk direct children of the container
+    auto children = container->getChildren();
     if (!children) return targets;
 
     int menuIdx = 0;
@@ -1095,19 +1212,21 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
     int lblIdx = 0;
 
     for (auto child : CCArrayExt<CCNode*>(children)) {
-        if (!child || !child->isVisible() || isQuickUiInternalNode(child)) continue;
+        if (!child || isQuickUiInternalNode(child)) continue;
+        if (child == bgNode) continue;
 
         auto childId = child->getID();
-        if (childId == "main-menu-bg" || childId == "background") continue;
+        if (childId == "main-menu-bg" || childId == "background" || childId == "bg-texture") continue;
 
         if (auto menu = typeinfo_cast<CCMenu*>(child)) {
+            if (!menu->isVisible()) continue;
             std::string menuName = !childId.empty() ? std::string(childId) : fmt::format("menu-{}", menuIdx);
             ++menuIdx;
 
             if (auto menuChildren = menu->getChildren()) {
                 int itemIdx = 0;
                 for (auto mChild : CCArrayExt<CCNode*>(menuChildren)) {
-                    if (!mChild || !mChild->isVisible() || isQuickUiInternalNode(mChild)) continue;
+                    if (!mChild || isQuickUiInternalNode(mChild)) continue;
                     if (auto item = typeinfo_cast<CCMenuItem*>(mChild)) {
                         tryAddTarget(item, item->getID(), fmt::format("{}-item-{}", menuName, itemIdx));
                         ++itemIdx;
@@ -1123,11 +1242,9 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         }
 
         if (auto spr = typeinfo_cast<CCSprite*>(child)) {
-            // Skip tiny or full-screen background-like overlays unless explicitly named
             auto rect = getWorldBoundingBox(spr);
             bool isFullScreenOverlay = (rect.size.width > winSize.width * 0.92f && rect.size.height > winSize.height * 0.92f);
             if (isFullScreenOverlay) continue;
-            // Skip gamepad hints & decorative corner shadows unless named meaningfully
             if (childId.find("gamepad") != std::string::npos || childId.find("hint") != std::string::npos) {
                 continue;
             }

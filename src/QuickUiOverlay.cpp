@@ -1,4 +1,7 @@
 #include "QuickUiOverlay.hpp"
+#include "CustomContentManager.hpp"
+#include "CustomCreatorPopups.hpp"
+#include "LoadingScreenEditorLayer.hpp"
 #include "QuickUiPopups.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -13,12 +16,12 @@ using namespace geode::prelude;
 namespace quickui {
 
 QuickUiOverlay* QuickUiOverlay::create(
-    CCLayer* targetLayer,
+    CCNode* targetContainer,
     std::string layerName,
     geode::Function<void()> onExitEditMode
 ) {
     auto ret = new QuickUiOverlay();
-    if (ret && ret->init(targetLayer, std::move(layerName), std::move(onExitEditMode))) {
+    if (ret && ret->init(targetContainer, std::move(layerName), std::move(onExitEditMode))) {
         ret->autorelease();
         return ret;
     }
@@ -27,7 +30,7 @@ QuickUiOverlay* QuickUiOverlay::create(
 }
 
 bool QuickUiOverlay::init(
-    CCLayer* targetLayer,
+    CCNode* targetContainer,
     std::string layerName,
     geode::Function<void()> onExitEditMode
 ) {
@@ -35,7 +38,7 @@ bool QuickUiOverlay::init(
         return false;
     }
 
-    m_targetLayer = targetLayer;
+    m_targetContainer = targetContainer;
     m_layerName = std::move(layerName);
     m_onExitEditMode = std::move(onExitEditMode);
 
@@ -58,112 +61,112 @@ bool QuickUiOverlay::init(
 
 void QuickUiOverlay::buildToolbar() {
     auto winSize = CCDirector::get()->getWinSize();
+    bool isHome = (m_layerName == "MenuLayer");
+    float barW = isHome ? std::min(460.f, winSize.width - 56.f) : std::min(372.f, winSize.width - 56.f);
 
     m_toolbar = CCNode::create();
     m_toolbar->setID("quickui.quickui/edit-toolbar");
-    m_toolbar->setContentSize({ 318.f, 36.f });
+    m_toolbar->setContentSize({ barW, 34.f });
     m_toolbar->setAnchorPoint({ 0.5f, 1.f });
-    m_toolbar->setPosition({ winSize.width / 2.f, winSize.height - 6.f });
+    m_toolbar->setPosition({ winSize.width / 2.f, winSize.height - 5.f });
     this->addChild(m_toolbar, 10);
 
-    // Classic dark GD pill bar
     auto bg = NineSlice::create("GJ_square05.png");
-    bg->setContentSize({ 318.f, 36.f });
-    bg->setPosition({ 159.f, 18.f });
-    bg->setOpacity(235);
+    bg->setContentSize({ barW, 34.f });
+    bg->setPosition({ barW / 2.f, 17.f });
+    bg->setOpacity(238);
     m_toolbar->addChild(bg, 0);
 
     auto innerDark = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
     innerDark->setScale(0.5f);
-    innerDark->setContentSize({ 620.f, 56.f });
-    innerDark->setPosition({ 159.f, 18.f });
+    innerDark->setContentSize({ (barW - 10.f) * 2.f, 52.f });
+    innerDark->setPosition({ barW / 2.f, 17.f });
     innerDark->setColor({ 0, 0, 0 });
     innerDark->setOpacity(110);
     m_toolbar->addChild(innerDark, 1);
 
-    // Mini rainbow icon + "QuickUi" badge on left
-    if (auto rb = CCSprite::create("rainbow-btn.png"_spr)) {
-        limitNodeSize(rb, { 18.f, 18.f }, 1.f, 0.1f);
-        rb->setPosition({ 20.f, 18.f });
-        m_toolbar->addChild(rb, 2);
-    }
-
-    auto title = CCLabelBMFont::create("QuickUi", "goldFont.fnt");
-    title->setScale(0.46f);
-    title->setAnchorPoint({ 0.f, 0.5f });
-    title->setPosition({ 34.f, 19.f });
-    m_toolbar->addChild(title, 2);
-
     auto toolbarMenu = CCMenu::create();
-    toolbarMenu->setPosition({ 0.f, 0.f });
     toolbarMenu->setID("quickui.quickui/toolbar-menu");
+    toolbarMenu->setContentSize({ barW - 14.f, 28.f });
+    toolbarMenu->setPosition({ barW / 2.f, 17.f });
+    toolbarMenu->setLayout(
+        RowLayout::create()
+            ->setGap(5.f)
+            ->setAutoScale(true)
+    );
     m_toolbar->addChild(toolbarMenu, 3);
 
-    // Background customization button ("also add an option to change background tint and custom background")
-    auto bgBtnVisual = CCNode::create();
-    bgBtnVisual->setContentSize({ 94.f, 24.f });
-    bgBtnVisual->setAnchorPoint({ 0.5f, 0.5f });
+    // 1. "+ Add" button (Add Custom Button, Text, Image, Level List, or Custom Menus!)
+    auto addSpr = ButtonSprite::create("+ Add", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+    addSpr->setScale(0.56f);
+    auto addBtn = CCMenuItemSpriteExtra::create(addSpr, this, menu_selector(QuickUiOverlay::onAddElement));
+    addBtn->setID("quickui.quickui/add-elem-btn");
+    toolbarMenu->addChild(addBtn);
 
-    auto bgPill = NineSlice::create("GJ_button_02.png");
-    bgPill->setContentSize({ 94.f, 24.f });
-    bgPill->setPosition({ 47.f, 12.f });
-    bgBtnVisual->addChild(bgPill);
-
-    if (auto bgIcon = CCSprite::create("icon-bg.png"_spr)) {
-        limitNodeSize(bgIcon, { 15.f, 15.f }, 1.f, 0.1f);
-        bgIcon->setPosition({ 15.f, 12.f });
-        bgBtnVisual->addChild(bgIcon, 2);
-    }
-
-    auto bgLbl = CCLabelBMFont::create("Background", "bigFont.fnt");
-    bgLbl->limitLabelWidth(64.f, 0.30f, 0.14f);
-    bgLbl->setAnchorPoint({ 0.f, 0.5f });
-    bgLbl->setPosition({ 26.f, 12.5f });
-    bgBtnVisual->addChild(bgLbl, 2);
-
-    auto bgBtn = CCMenuItemSpriteExtra::create(
-        bgBtnVisual,
-        this,
-        menu_selector(QuickUiOverlay::onEditBackground)
-    );
+    // 2. "BG" button (Change Background tint or wallpaper)
+    auto bgSpr = ButtonSprite::create("BG", "goldFont.fnt", "GJ_button_02.png", 0.7f);
+    bgSpr->setScale(0.56f);
+    auto bgBtn = CCMenuItemSpriteExtra::create(bgSpr, this, menu_selector(QuickUiOverlay::onEditBackground));
     bgBtn->setID("quickui.quickui/edit-background-btn");
-    bgBtn->setPosition({ 146.f, 18.f });
     toolbarMenu->addChild(bgBtn);
 
-    // Reset All button
+    // 3. "Loading Screen" button on Home Screen!
+    if (isHome) {
+        auto ldSpr = ButtonSprite::create("Loading Screen", "goldFont.fnt", "GJ_button_05.png", 0.7f);
+        ldSpr->setScale(0.56f);
+        auto ldBtn = CCMenuItemSpriteExtra::create(ldSpr, this, menu_selector(QuickUiOverlay::onEditLoadingScreen));
+        ldBtn->setID("quickui.quickui/edit-loading-btn");
+        toolbarMenu->addChild(ldBtn);
+    }
+
+    // 4. "Reset" button
     auto resetSpr = ButtonSprite::create("Reset All", "goldFont.fnt", "GJ_button_06.png", 0.7f);
-    resetSpr->setScale(0.56f);
-    auto resetBtn = CCMenuItemSpriteExtra::create(
-        resetSpr,
-        this,
-        menu_selector(QuickUiOverlay::onResetAll)
-    );
+    resetSpr->setScale(0.54f);
+    auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(QuickUiOverlay::onResetAll));
     resetBtn->setID("quickui.quickui/reset-all-btn");
-    resetBtn->setPosition({ 226.f, 18.f });
     toolbarMenu->addChild(resetBtn);
 
-    // Done button
+    // 5. "Done" button
     auto doneSpr = ButtonSprite::create("Done", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    doneSpr->setScale(0.58f);
-    auto doneBtn = CCMenuItemSpriteExtra::create(
-        doneSpr,
-        this,
-        menu_selector(QuickUiOverlay::onDone)
-    );
+    doneSpr->setScale(0.56f);
+    auto doneBtn = CCMenuItemSpriteExtra::create(doneSpr, this, menu_selector(QuickUiOverlay::onDone));
     doneBtn->setID("quickui.quickui/done-btn");
-    doneBtn->setPosition({ 286.f, 18.f });
     toolbarMenu->addChild(doneBtn);
+
+    toolbarMenu->updateLayout();
 }
 
 void QuickUiOverlay::rebuildMarkers() {
-    if (!m_targetLayer || !m_outlineCanvas || !m_markersMenu) return;
+    if (!m_targetContainer || !m_outlineCanvas || !m_markersMenu) return;
 
     m_outlineCanvas->clear();
     m_markersMenu->removeAllChildren();
     m_targets.clear();
     m_backgroundTarget.reset();
 
-    auto discovered = UiOverrideManager::discoverEditableTargets(m_targetLayer, m_layerName);
+    auto discovered = UiOverrideManager::discoverEditableTargets(m_targetContainer, m_layerName);
+
+    // Also include all user-added Custom Elements placed on this menu!
+    if (auto customRoot = m_targetContainer->getChildByID("quickui.quickui/custom-content-root")) {
+        if (auto children = customRoot->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                if (!child) continue;
+                if (auto elemIdOpt = CustomContentManager::elementIdFromNode(child)) {
+                    EditableTarget ct;
+                    ct.key = m_layerName + "::custom::" + *elemIdOpt;
+                    ct.displayName = "Custom Element";
+                    ct.node = child;
+                    ct.container = m_targetContainer;
+                    ct.isBackground = false;
+                    ct.isCustomElement = true;
+                    ct.customElementId = *elemIdOpt;
+                    ct.hostLayerName = m_layerName;
+                    discovered.push_back(std::move(ct));
+                }
+            }
+        }
+    }
+
     bool showOutlines = Mod::get()->getSettingValue<bool>("show-edit-outlines");
     auto winSize = CCDirector::get()->getWinSize();
 
@@ -178,7 +181,6 @@ void QuickUiOverlay::rebuildMarkers() {
         auto worldRect = UiOverrideManager::getWorldBoundingBox(target.node);
         if (worldRect.size.width < 6.f || worldRect.size.height < 6.f) continue;
 
-        // Convert world rect into overlay local space
         auto bl = this->convertToNodeSpace(worldRect.origin);
         auto tr = this->convertToNodeSpace({
             worldRect.origin.x + worldRect.size.width,
@@ -191,7 +193,7 @@ void QuickUiOverlay::rebuildMarkers() {
         float x2 = tr.x + pad;
         float y2 = tr.y + pad;
 
-        bool customized = UiOverrideManager::get().hasOverride(target.key);
+        bool customized = target.isCustomElement || UiOverrideManager::get().hasOverride(target.key);
 
         if (showOutlines) {
             CCPoint verts[4] = {
@@ -201,14 +203,19 @@ void QuickUiOverlay::rebuildMarkers() {
                 { x1, y2 }
             };
 
-            ccColor4F fillCol = customized
-                ? ccColor4F{ 0.15f, 0.95f, 0.78f, 0.11f }
-                : ccColor4F{ 1.0f, 0.92f, 0.45f, 0.08f };
-            ccColor4F borderCol = customized
-                ? ccColor4F{ 0.25f, 1.0f, 0.82f, 0.92f }
-                : ccColor4F{ 1.0f, 0.95f, 0.55f, 0.85f };
+            ccColor4F fillCol;
+            ccColor4F borderCol;
+            if (target.isCustomElement) {
+                fillCol = { 0.85f, 0.35f, 1.0f, 0.12f };
+                borderCol = { 0.95f, 0.50f, 1.0f, 0.95f };
+            } else if (customized) {
+                fillCol = { 0.15f, 0.95f, 0.78f, 0.11f };
+                borderCol = { 0.25f, 1.0f, 0.82f, 0.92f };
+            } else {
+                fillCol = { 1.0f, 0.92f, 0.45f, 0.08f };
+                borderCol = { 1.0f, 0.95f, 0.55f, 0.85f };
+            }
 
-            // Subtle dark backing border + bright foreground border for crisp readability on any background
             CCPoint outerVerts[4] = {
                 { x1 - 1.f, y1 - 1.f },
                 { x2 + 1.f, y1 - 1.f },
@@ -219,12 +226,10 @@ void QuickUiOverlay::rebuildMarkers() {
             m_outlineCanvas->drawPolygon(verts, 4, fillCol, 1.1f, borderCol);
         }
 
-        // Place the glossy rainbow change button on the bottom-right corner (matching Image 1 Panel 2!)
-        CCPoint btnPos = { x2, y1 };
+        CCPoint btnPos = ccp(x2, y1);
         btnPos.x = std::clamp(btnPos.x, 14.f, winSize.width - 14.f);
         btnPos.y = std::clamp(btnPos.y, 14.f, winSize.height - 46.f);
 
-        // Nudge slightly if another corner button is right on top of this point
         for (int attempt = 0; attempt < 4; ++attempt) {
             bool collides = false;
             for (auto const& existingPos : placedCornerPositions) {
@@ -234,7 +239,6 @@ void QuickUiOverlay::rebuildMarkers() {
                 }
             }
             if (!collides) break;
-            // Try top-right, bottom-left, top-left corners
             if (attempt == 0) btnPos = ccp(x2, y2);
             else if (attempt == 1) btnPos = ccp(x1, y1);
             else if (attempt == 2) btnPos = ccp(x1, y2);
@@ -249,9 +253,8 @@ void QuickUiOverlay::rebuildMarkers() {
 
         auto rbSpr = CCSprite::create("rainbow-btn.png"_spr);
         if (!rbSpr) continue;
-        limitNodeSize(rbSpr, { 21.f, 21.f }, 1.f, 0.1f);
+        limitNodeSize(rbSpr, { 20.f, 20.f }, 1.f, 0.1f);
 
-        // Subtle breathing animation so rainbow edit buttons feel crisp and responsive
         float baseScale = rbSpr->getScale();
         rbSpr->runAction(CCRepeatForever::create(CCSequence::create(
             CCEaseSineInOut::create(CCScaleTo::create(0.85f, baseScale * 1.07f)),
@@ -279,9 +282,31 @@ void QuickUiOverlay::onEditTarget(size_t index) {
     if (index >= m_targets.size()) return;
     auto target = m_targets[index];
 
+    if (target.isCustomElement) {
+        if (auto popup = CustomElementActionsPopup::create(
+            m_layerName,
+            m_targetContainer,
+            target.customElementId,
+            [this]() { this->refresh(); }
+        )) {
+            popup->show();
+        }
+        return;
+    }
+
     if (auto popup = ChangeUiPopup::create(target, [this]() {
         this->refresh();
     })) {
+        popup->show();
+    }
+}
+
+void QuickUiOverlay::onAddElement(CCObject*) {
+    if (auto popup = AddElementPopup::create(
+        m_layerName,
+        m_targetContainer,
+        [this]() { this->refresh(); }
+    )) {
         popup->show();
     }
 }
@@ -299,15 +324,23 @@ void QuickUiOverlay::onEditBackground(CCObject*) {
     }
 }
 
+void QuickUiOverlay::onEditLoadingScreen(CCObject*) {
+    if (auto sc = LoadingScreenEditorLayer::scene()) {
+        CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, sc));
+    }
+}
+
 void QuickUiOverlay::onResetAll(CCObject*) {
     geode::createQuickPopup(
         "Reset All UI",
-        "Reset <cr>all</c> QuickUi customizations on this menu back to Geometry Dash defaults?",
+        "Reset <cr>all</c> QuickUi customizations and custom added elements on this menu back to defaults?",
         "Cancel",
         "Reset All",
         [this](auto, bool confirmed) {
-            if (!confirmed || !m_targetLayer) return;
-            UiOverrideManager::get().resetAllForLayer(m_targetLayer, m_layerName);
+            if (!confirmed || !m_targetContainer) return;
+            UiOverrideManager::get().resetAllForLayer(m_targetContainer, m_layerName);
+            CustomContentManager::get().clearElementsForLayer(m_layerName);
+            CustomContentManager::get().renderElementsForLayer(m_targetContainer, m_layerName);
             this->refresh();
             Notification::create("Reset all UI on this screen!", NotificationIcon::Success)->show();
         }

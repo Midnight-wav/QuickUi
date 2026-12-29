@@ -18,7 +18,7 @@ namespace quickui {
 
 using OnUiChangedCallback = geode::Function<void()>;
 
-// Popup 1: Main choice popup ("Change UI" -> Color Tint vs Custom Image)
+// Popup 1: Main choice popup ("Change UI" -> Color Tint, Custom Image, Transform, Edit Text, Hide, Reset)
 class ChangeUiPopup : public geode::Popup {
 public:
     static ChangeUiPopup* create(
@@ -31,6 +31,9 @@ protected:
 
     void onPickColor(cocos2d::CCObject*);
     void onPickCustomImage(cocos2d::CCObject*);
+    void onTransform(cocos2d::CCObject*);
+    void onEditText(cocos2d::CCObject*);
+    void onToggleHidden(cocos2d::CCObject*);
     void onReset(cocos2d::CCObject*);
 
     EditableTarget m_target;
@@ -72,7 +75,7 @@ protected:
     cocos2d::CCNode* m_tintedPreview = nullptr;
 };
 
-// Popup 3: Custom Image Picker + Aspect Ratio Toggle + Live Before/New UI Preview
+// Popup 3: Custom Image Picker + Aspect Ratio + Size Slider with Active Homescreen Preview!
 class CustomImagePopup : public geode::Popup {
 public:
     static CustomImagePopup* create(
@@ -82,14 +85,21 @@ public:
 
 protected:
     bool init(EditableTarget target, OnUiChangedCallback onChanged);
+    void onClose(cocos2d::CCObject* sender) override;
 
     void onUploadClick(cocos2d::CCObject*);
     void onToggleAspect(cocos2d::CCObject*);
+    void onSizeSlider(cocos2d::CCObject*);
+    void onPeekSlider(cocos2d::CCObject*);
+    void onToggleLivePeek(cocos2d::CCObject*);
+    void onResetSize(cocos2d::CCObject*);
     void onContinue(cocos2d::CCObject*);
     void onReset(cocos2d::CCObject*);
 
     void updateNewPreview(asp::fs::Path const& imgPath);
+    void applyLivePreviewToScreen();
     void updateContinueState();
+    void syncSizeLabels();
 
     EditableTarget m_target;
     OnUiChangedCallback m_onChanged;
@@ -97,11 +107,48 @@ protected:
     std::optional<asp::fs::Path> m_selectedSourcePath;
     std::string m_existingSavedFile;
     bool m_keepAspectRatio = true;
+    float m_scaleMultiplier = 1.0f;
+    bool m_applied = false;
+    bool m_livePeekActive = false;
 
     cocos2d::CCNode* m_newPreviewHolder = nullptr;
     cocos2d::CCLabelBMFont* m_fileLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_sizeLabel = nullptr;
+    Slider* m_sizeSlider = nullptr;
     CCMenuItemSpriteExtra* m_continueBtn = nullptr;
+
+    // Unobstructed bottom live-size bar when "Live Preview" peek is active
+    cocos2d::CCNode* m_peekBar = nullptr;
+    Slider* m_peekSlider = nullptr;
+    cocos2d::CCLabelBMFont* m_peekSizeLabel = nullptr;
+
     geode::async::TaskHolder<geode::utils::file::PickResult> m_pickTask;
+};
+
+// Popup 4: Edit text, font, and color of an existing GD CCLabelBMFont (e.g. Loading Screen text or Username)
+class EditLabelTextPopup : public geode::Popup {
+public:
+    static EditLabelTextPopup* create(
+        EditableTarget target,
+        OnUiChangedCallback onChanged = nullptr
+    );
+
+protected:
+    bool init(EditableTarget target, OnUiChangedCallback onChanged);
+    void updatePreview();
+    void onApply(cocos2d::CCObject*);
+    void onReset(cocos2d::CCObject*);
+
+    EditableTarget m_target;
+    OnUiChangedCallback m_onChanged;
+
+    std::string m_text;
+    std::string m_fontFile = "bigFont.fnt";
+    cocos2d::ccColor3B m_color = { 255, 255, 255 };
+
+    geode::TextInput* m_textInput = nullptr;
+    cocos2d::CCNode* m_previewHolder = nullptr;
+    cocos2d::CCLabelBMFont* m_fontNameLabel = nullptr;
 };
 
 } // namespace quickui

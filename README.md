@@ -1,27 +1,20 @@
 # QuickUi
 
-A **Geode** mod for **Geometry Dash (2.2091)** that lets you quickly customize any UI element and background directly inside the game—no texture pack folder hunting required!
+An in-game **Geometry Dash UI & Menu Studio** mod for **Geode (v6.2.0+ / GD 2.2091)**! Customize almost every screen in the game, edit the startup loading screen, live-resize custom icons, and create your own custom buttons, menus, text, images, and level lists—right inside Geometry Dash.
 
-## Features
+## What's New in v2.0.0
 
-- **One-Click Edit Mode**: Tap the green **Paintbrush** button on the Main Menu (or other supported menus) to enter Edit Mode.
-- **Visual Element Picker**: Every editable button, logo, label, and icon gets an outline (gold for default, cyan for customized) and a pulsing **rainbow change button** on its corner.
-- **Color Tint & Opacity**: Recolor any UI element or background using Geometry Dash's native draggable HSV color wheel, hex input, and opacity slider with a live **Original → Tinted** preview.
-- **Custom Image Upload**: Replace any button, logo, or background with your own `PNG` or `JPG` image using the native file picker, complete with a **Keep Aspect Ratio / Cover Screen** toggle and a live **Before → New UI** preview.
-- **Background Customization**: Customize the background tint or set a custom wallpaper right from the Edit Mode toolbar—including live overrides on the animated Main Menu background.
-- **Smart Button Placement**: Automatically uses official Geode layout menus and collision-free positioning so the edit button avoids overlapping other UI buttons.
-- **Persistent & Non-Destructive**: Changes save automatically (`overrides.json` + imported images in the mod's save folder), survive restarts, and can be reset individually or all at once at any time.
-
-## Supported Menus
-
-- Main Menu (`MenuLayer` + animated `MenuGameLayer` background)
-- Creator Menu (`CreatorLayer`)
-- Icon Kit / Garage (`GJGarageLayer`)
-- Level Select (`LevelSelectLayer`)
-- Level Search (`LevelSearchLayer`)
-- Level Browser / My Levels (`LevelBrowserLayer`)
-
-> Secondary menu edit buttons and edit-mode outlines can be toggled in QuickUi's mod settings.
+- **Live Custom Icon Resizing**: Adjust the size of custom images/icons with a live **Size Slider** AND tap **Live Screen Size Preview** for an unobstructed real-time preview right on the Home Screen or menu!
+- **Startup Loading Screen Editor**: Tap **Loading Screen** in the Home Screen QuickUi toolbar to open a live interactive preview of the RobTopGames startup loading screen—customize the background, RobTop logo, Geometry Dash logo, progress bar, loading text/font, and even add custom elements!
+- **Add Custom Buttons & Custom Menus**:
+  - Tap **`+ Add`** in Edit Mode on ANY menu to add a new button—choose from **24 built-in GD buttons**, create a **GD Text Button**, or upload your own **Custom Image**.
+  - Set any custom button to jump to **18 built-in GD menus/popups** OR create and link your own **Custom Menus** (clean classic blue GD menu with a top-left Back button, fully customizable!).
+- **Add Custom Text, Images & Level Lists Anywhere**:
+  - **Custom Text**: Pick White, GD Green, GD Gold, or any RGB color, and browse **all 62 built-in GD fonts** (`bigFont`, `goldFont`, `chatFont`, `gjFont01`–`gjFont59`) with live preview.
+  - **Custom Images**: Upload any `PNG`/`JPG` picture and place it on any built-in or custom menu.
+  - **Custom Level Lists**: Tap **Pick Levels in GD** to jump into GD's Online/Creator hub, check off multiple levels using the new **checkmark button** on every level row, and tap **Continue** (or return to the Main Menu) to teleport straight back to your Menu Creator!
+- **Live Drag X/Y + Size + Rotate Controls**: Drag custom (and built-in!) elements directly on screen to move X/Y, resize (`15%`–`300%`), and rotate (`-180°`–`+180°`) live.
+- **Customize Much More of the Game**: Now supports `LoadingLayer`, `MenuLayer`, `CreatorLayer`, `GJGarageLayer`, `LevelSelectLayer`, `LevelSearchLayer`, `LevelBrowserLayer`, `EditLevelLayer`, `LevelInfoLayer`, `LeaderboardsLayer`, `SecretRewardsLayer` (Treasure Room), `SecretLayer` / `SecretLayer2` / `SecretLayer4` / `SecretLayer5` (Vaults), `GauntletSelectLayer`, `GJShopLayer`, `ProfilePage`, `ChallengesPage` (Quests), `RewardsPage`, and `DailyLevelPage`!
 
 ## Installation
 
@@ -35,15 +28,4 @@ A **Geode** mod for **Geometry Dash (2.2091)** that lets you quickly customize a
 - Windows (`win`)
 - Android 64-bit (`android64`)
 - Android 32-bit (`android32`)
-- *(GitHub Actions workflow included for building macOS and iOS as well.)*
-
-## Building
-
-This project uses CMake, C++23, and the **Geode SDK v6.2.0**.
-
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-```
-
-A multi-platform build workflow is included at `.github/workflows/build.yml`.
+- *(Multi-platform GitHub Actions workflow included at `.github/workflows/build.yml`.)*

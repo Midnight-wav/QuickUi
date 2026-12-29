@@ -1,10 +1,14 @@
 #include "QuickUiPopups.hpp"
+#include "CustomContentManager.hpp"
+#include "CustomCreatorPopups.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/SliderThumb.hpp>
+#include <Geode/ui/ColorPickPopup.hpp>
 #include <Geode/ui/NineSlice.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <algorithm>
 #include <cmath>
@@ -14,6 +18,17 @@ using namespace geode::prelude;
 namespace quickui {
 
 namespace {
+
+constexpr float MIN_SCALE_MULT = 0.20f;
+constexpr float MAX_SCALE_MULT = 2.50f;
+
+float scaleToSlider(float scale) {
+    return std::clamp((scale - MIN_SCALE_MULT) / (MAX_SCALE_MULT - MIN_SCALE_MULT), 0.f, 1.f);
+}
+
+float sliderToScale(float val) {
+    return MIN_SCALE_MULT + std::clamp(val, 0.f, 1.f) * (MAX_SCALE_MULT - MIN_SCALE_MULT);
+}
 
 NineSlice* createInsetPanel(CCSize const& size, GLubyte opacity = 95) {
     auto panel = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
@@ -79,7 +94,7 @@ ChangeUiPopup* ChangeUiPopup::create(EditableTarget target, OnUiChangedCallback 
 }
 
 bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
-    if (!Popup::init(420.f, 255.f, "GJ_square01.png")) {
+    if (!Popup::init(430.f, 268.f, "GJ_square01.png")) {
         return false;
     }
 
@@ -89,21 +104,19 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     this->setID("change-ui-popup"_spr);
     this->setTitle("Change UI", "goldFont.fnt", 0.85f, 22.f);
 
-    // Target badge right below title
     auto targetBadge = CCLabelBMFont::create(
         fmt::format("Target: {}", m_target.displayName).c_str(),
         "bigFont.fnt"
     );
     targetBadge->setColor({ 125, 235, 255 });
-    targetBadge->limitLabelWidth(340.f, 0.38f, 0.18f);
+    targetBadge->limitLabelWidth(350.f, 0.38f, 0.18f);
     targetBadge->setPosition({ m_size.width / 2.f, m_size.height - 46.f });
     m_mainLayer->addChild(targetBadge);
 
-    // Left column: subtitle + Color & Custom Image choice cards
     auto questionLbl = CCLabelBMFont::create("Change this UI to what?", "bigFont.fnt");
     questionLbl->setColor({ 255, 230, 120 });
-    questionLbl->limitLabelWidth(195.f, 0.36f, 0.15f);
-    questionLbl->setPosition({ 116.f, m_size.height - 72.f });
+    questionLbl->limitLabelWidth(200.f, 0.36f, 0.15f);
+    questionLbl->setPosition({ 118.f, m_size.height - 72.f });
     m_mainLayer->addChild(questionLbl);
 
     auto colorCard = createOptionCardSprite("icon-color.png"_spr, "Color", { 255, 245, 235 });
@@ -113,7 +126,7 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
         menu_selector(ChangeUiPopup::onPickColor)
     );
     colorBtn->setID("color-option-btn"_spr);
-    colorBtn->setPosition({ 68.f, 124.f });
+    colorBtn->setPosition({ 70.f, 138.f });
     m_buttonMenu->addChild(colorBtn);
 
     auto imageCard = createOptionCardSprite("icon-image.png"_spr, "Custom Image", { 235, 255, 240 });
@@ -123,89 +136,118 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
         menu_selector(ChangeUiPopup::onPickCustomImage)
     );
     imageBtn->setID("custom-image-option-btn"_spr);
-    imageBtn->setPosition({ 164.f, 124.f });
+    imageBtn->setPosition({ 166.f, 138.f });
     m_buttonMenu->addChild(imageBtn);
 
-    // Right panel: dark GD info & live preview box (matching Image 1 Panel 3)
-    auto infoPanel = createInsetPanel({ 172.f, 154.f }, 105);
-    infoPanel->setPosition({ 314.f, 126.f });
+    // Right panel: dark GD info & live preview box
+    auto infoPanel = createInsetPanel({ 176.f, 152.f }, 105);
+    infoPanel->setPosition({ 320.f, 138.f });
     m_mainLayer->addChild(infoPanel);
 
-    // Miniature live preview box inside top of info panel
-    auto previewBg = createInsetPanel({ 152.f, 56.f }, 110);
-    previewBg->setPosition({ 314.f, 166.f });
+    auto previewBg = createInsetPanel({ 156.f, 56.f }, 110);
+    previewBg->setPosition({ 320.f, 178.f });
     m_mainLayer->addChild(previewBg);
 
-    if (auto preview = UiOverrideManager::createPreviewNode(m_target, { 136.f, 44.f }, false)) {
-        preview->setPosition({ 314.f, 166.f });
+    if (auto preview = UiOverrideManager::createPreviewNode(m_target, { 140.f, 44.f }, false)) {
+        preview->setPosition({ 320.f, 178.f });
         m_mainLayer->addChild(preview, 2);
     }
 
-    // Crisp info legend matching the mockup's right-side notes
     auto colorTitle = CCLabelBMFont::create("Color:", "goldFont.fnt");
-    colorTitle->setScale(0.50f);
+    colorTitle->setScale(0.48f);
     colorTitle->setAnchorPoint({ 0.f, 0.5f });
-    colorTitle->setPosition({ 238.f, 123.f });
+    colorTitle->setPosition({ 242.f, 136.f });
     m_mainLayer->addChild(colorTitle);
 
     auto colorDesc = CCLabelBMFont::create("Changes tint & opacity", "chatFont.fnt");
-    colorDesc->setScale(0.62f);
+    colorDesc->setScale(0.60f);
     colorDesc->setAnchorPoint({ 0.f, 0.5f });
-    colorDesc->setPosition({ 238.f, 108.f });
+    colorDesc->setPosition({ 242.f, 122.f });
     m_mainLayer->addChild(colorDesc);
 
     auto ciTitle = CCLabelBMFont::create("Custom Image:", "goldFont.fnt");
-    ciTitle->setScale(0.50f);
+    ciTitle->setScale(0.48f);
     ciTitle->setAnchorPoint({ 0.f, 0.5f });
-    ciTitle->setPosition({ 238.f, 89.f });
+    ciTitle->setPosition({ 242.f, 103.f });
     m_mainLayer->addChild(ciTitle);
 
-    auto ciDesc = CCLabelBMFont::create("Replaces UI with your\nown PNG/JPG image", "chatFont.fnt");
-    ciDesc->setScale(0.60f);
+    auto ciDesc = CCLabelBMFont::create("Replace with PNG/JPG &\nadjust live size!", "chatFont.fnt");
+    ciDesc->setScale(0.58f);
     ciDesc->setAnchorPoint({ 0.f, 1.f });
-    ciDesc->setPosition({ 238.f, 81.f });
+    ciDesc->setPosition({ 242.f, 95.f });
     m_mainLayer->addChild(ciDesc);
 
-    // Status pill at bottom-left
     auto ovOpt = UiOverrideManager::get().getOverride(m_target.key);
     std::string statusText = "Status: Default";
     ccColor3B statusColor = { 210, 210, 220 };
     if (ovOpt && ovOpt->isActive()) {
-        if (ovOpt->mode == OverrideMode::Tint) {
+        if (ovOpt->hidden) {
+            statusText = "Status: Hidden";
+            statusColor = { 255, 165, 110 };
+        } else if (ovOpt->mode == OverrideMode::Tint) {
             statusText = fmt::format("Status: Tint #{}", cc3bToHexString(ovOpt->tintColor));
             statusColor = { 120, 255, 175 };
         } else if (ovOpt->mode == OverrideMode::CustomImage) {
-            statusText = "Status: Custom Image";
+            int pct = static_cast<int>(std::lround(ovOpt->scaleMultiplier * 100.f));
+            statusText = fmt::format("Status: Custom Image ({}%)", pct);
             statusColor = { 120, 230, 255 };
+        } else {
+            statusText = "Status: Customized";
+            statusColor = { 255, 225, 120 };
         }
     }
 
     auto statusLbl = CCLabelBMFont::create(statusText.c_str(), "chatFont.fnt");
-    statusLbl->setScale(0.68f);
+    statusLbl->setScale(0.66f);
     statusLbl->setColor(statusColor);
-    statusLbl->setPosition({ 116.f, 58.f });
+    statusLbl->setPosition({ 118.f, 74.f });
     m_mainLayer->addChild(statusLbl);
 
-    // Bottom buttons: Reset (if active) and Close/Back
-    if (ovOpt && ovOpt->isActive()) {
-        auto resetSpr = ButtonSprite::create("Reset to Default", "goldFont.fnt", "GJ_button_06.png", 0.78f);
-        resetSpr->setScale(0.72f);
-        auto resetBtn = CCMenuItemSpriteExtra::create(
-            resetSpr,
-            this,
-            menu_selector(ChangeUiPopup::onReset)
+    // Bottom action row: Move/Size/Rotate, optional Edit Text, Hide/Show, Reset
+    auto actionMenu = CCMenu::create();
+    actionMenu->setContentSize({ m_size.width - 36.f, 34.f });
+    actionMenu->setPosition({ m_size.width / 2.f, 32.f });
+    actionMenu->setLayout(
+        RowLayout::create()
+            ->setGap(8.f)
+            ->setAutoScale(true)
+    );
+    m_mainLayer->addChild(actionMenu, 5);
+
+    if (!m_target.isBackground) {
+        auto tfSpr = ButtonSprite::create("Move / Size / Rotate", "goldFont.fnt", "GJ_button_05.png", 0.72f);
+        tfSpr->setScale(0.68f);
+        auto tfBtn = CCMenuItemSpriteExtra::create(tfSpr, this, menu_selector(ChangeUiPopup::onTransform));
+        actionMenu->addChild(tfBtn);
+
+        if (typeinfo_cast<CCLabelBMFont*>(m_target.node) != nullptr) {
+            auto txtSpr = ButtonSprite::create("Edit Text", "goldFont.fnt", "GJ_button_02.png", 0.72f);
+            txtSpr->setScale(0.68f);
+            auto txtBtn = CCMenuItemSpriteExtra::create(txtSpr, this, menu_selector(ChangeUiPopup::onEditText));
+            actionMenu->addChild(txtBtn);
+        }
+
+        bool isHidden = ovOpt && ovOpt->hidden;
+        auto hideSpr = ButtonSprite::create(
+            isHidden ? "Show" : "Hide",
+            "goldFont.fnt",
+            isHidden ? "GJ_button_01.png" : "GJ_button_04.png",
+            0.72f
         );
-        resetBtn->setID("reset-btn"_spr);
-        resetBtn->setPosition({ m_size.width / 2.f, 28.f });
-        m_buttonMenu->addChild(resetBtn);
-    } else {
-        auto hintLbl = CCLabelBMFont::create("Pick Color or Custom Image to customize!", "chatFont.fnt");
-        hintLbl->setScale(0.65f);
-        hintLbl->setOpacity(195);
-        hintLbl->setPosition({ m_size.width / 2.f, 28.f });
-        m_mainLayer->addChild(hintLbl);
+        hideSpr->setScale(0.68f);
+        auto hideBtn = CCMenuItemSpriteExtra::create(hideSpr, this, menu_selector(ChangeUiPopup::onToggleHidden));
+        actionMenu->addChild(hideBtn);
     }
 
+    if (ovOpt && ovOpt->isActive()) {
+        auto resetSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.72f);
+        resetSpr->setScale(0.68f);
+        auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(ChangeUiPopup::onReset));
+        resetBtn->setID("reset-btn"_spr);
+        actionMenu->addChild(resetBtn);
+    }
+
+    actionMenu->updateLayout();
     return true;
 }
 
@@ -225,6 +267,39 @@ void ChangeUiPopup::onPickCustomImage(CCObject*) {
     if (auto popup = CustomImagePopup::create(std::move(target), std::move(cb))) {
         popup->show();
     }
+}
+
+void ChangeUiPopup::onTransform(CCObject*) {
+    auto target = m_target;
+    auto cb = std::move(m_onChanged);
+    this->onClose(nullptr);
+    if (auto hud = LiveTransformOverlay::createForBuiltin(std::move(target), std::move(cb))) {
+        if (auto scene = CCDirector::get()->getRunningScene()) {
+            scene->addChild(hud, 2000);
+        }
+    }
+}
+
+void ChangeUiPopup::onEditText(CCObject*) {
+    auto target = m_target;
+    auto cb = std::move(m_onChanged);
+    this->onClose(nullptr);
+    if (auto popup = EditLabelTextPopup::create(std::move(target), std::move(cb))) {
+        popup->show();
+    }
+}
+
+void ChangeUiPopup::onToggleHidden(CCObject*) {
+    UiOverride ov = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
+    ov.hidden = !ov.hidden;
+    UiOverrideManager::get().setOverride(m_target.key, ov);
+    UiOverrideManager::get().applyOverrideToTarget(m_target);
+    Notification::create(
+        ov.hidden ? fmt::format("Hid {}", m_target.displayName) : fmt::format("Showed {}", m_target.displayName),
+        NotificationIcon::Success
+    )->show();
+    if (m_onChanged) m_onChanged();
+    this->onClose(nullptr);
 }
 
 void ChangeUiPopup::onReset(CCObject*) {
@@ -283,7 +358,6 @@ bool TintUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     subtitle->setPosition({ m_size.width / 2.f, m_size.height - 45.f });
     m_mainLayer->addChild(subtitle);
 
-    // Left panel: Draggable HSV Color Wheel + Hex + Opacity Slider
     auto leftPanel = createInsetPanel({ 214.f, 200.f }, 100);
     leftPanel->setPosition({ 124.f, 134.f });
     m_mainLayer->addChild(leftPanel);
@@ -295,7 +369,6 @@ bool TintUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     m_picker->setID("color-wheel"_spr);
     m_mainLayer->addChild(m_picker, 2);
 
-    // Hex color row
     auto hexLbl = CCLabelBMFont::create("Hex:", "goldFont.fnt");
     hexLbl->setScale(0.50f);
     hexLbl->setAnchorPoint({ 1.f, 0.5f });
@@ -312,7 +385,6 @@ bool TintUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     });
     m_mainLayer->addChild(m_hexInput, 3);
 
-    // Opacity slider row
     auto opTitle = CCLabelBMFont::create("Opacity:", "goldFont.fnt");
     opTitle->setScale(0.45f);
     opTitle->setAnchorPoint({ 0.f, 0.5f });
@@ -330,7 +402,6 @@ bool TintUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     m_opacityLabel->setPosition({ 192.f, 52.f });
     m_mainLayer->addChild(m_opacityLabel, 2);
 
-    // Right column: Original UI -> Tinted UI live preview cards (matching Image 2 Panel 1!)
     float rightX = 338.f;
 
     auto origCard = createInsetPanel({ 176.f, 74.f }, 105);
@@ -368,24 +439,15 @@ bool TintUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
         m_mainLayer->addChild(m_tintedPreview, 2);
     }
 
-    // Bottom right action buttons: Reset + Apply (Enter)
     auto resetSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.8f);
     resetSpr->setScale(0.75f);
-    auto resetBtn = CCMenuItemSpriteExtra::create(
-        resetSpr,
-        this,
-        menu_selector(TintUiPopup::onReset)
-    );
+    auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(TintUiPopup::onReset));
     resetBtn->setPosition({ rightX - 46.f, 38.f });
     m_buttonMenu->addChild(resetBtn);
 
     auto applySpr = ButtonSprite::create("Apply", "goldFont.fnt", "GJ_button_01.png", 0.8f);
     applySpr->setScale(0.80f);
-    auto applyBtn = CCMenuItemSpriteExtra::create(
-        applySpr,
-        this,
-        menu_selector(TintUiPopup::onApply)
-    );
+    auto applyBtn = CCMenuItemSpriteExtra::create(applySpr, this, menu_selector(TintUiPopup::onApply));
     applyBtn->setID("apply-tint-btn"_spr);
     applyBtn->setPosition({ rightX + 44.f, 38.f });
     m_buttonMenu->addChild(applyBtn);
@@ -438,10 +500,11 @@ void TintUiPopup::syncUi(bool updatePicker, bool updateHex) {
 }
 
 void TintUiPopup::onApply(CCObject*) {
-    UiOverride ov;
+    UiOverride ov = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
     ov.mode = OverrideMode::Tint;
     ov.tintColor = m_color;
     ov.opacity = m_opacity;
+    ov.hidden = false;
 
     UiOverrideManager::get().setOverride(m_target.key, ov);
     UiOverrideManager::get().applyOverrideToTarget(m_target);
@@ -473,7 +536,7 @@ void TintUiPopup::onReset(CCObject*) {
 }
 
 // ============================================================================
-// CustomImagePopup
+// CustomImagePopup (with Size Slider + Active Homescreen Live Preview!)
 // ============================================================================
 
 CustomImagePopup* CustomImagePopup::create(EditableTarget target, OnUiChangedCallback onChanged) {
@@ -487,19 +550,22 @@ CustomImagePopup* CustomImagePopup::create(EditableTarget target, OnUiChangedCal
 }
 
 bool CustomImagePopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
-    if (!Popup::init(450.f, 295.f, "GJ_square01.png")) {
+    if (!Popup::init(460.f, 305.f, "GJ_square01.png")) {
         return false;
     }
 
     m_target = std::move(target);
     m_onChanged = std::move(onChanged);
 
-    if (auto existing = UiOverrideManager::get().getOverride(m_target.key);
-        existing && existing->mode == OverrideMode::CustomImage) {
-        m_existingSavedFile = existing->customImageFile;
-        m_keepAspectRatio = existing->keepAspectRatio;
+    if (auto existing = UiOverrideManager::get().getOverride(m_target.key)) {
+        if (existing->mode == OverrideMode::CustomImage) {
+            m_existingSavedFile = existing->customImageFile;
+            m_keepAspectRatio = existing->keepAspectRatio;
+        }
+        m_scaleMultiplier = std::clamp(existing->scaleMultiplier, MIN_SCALE_MULT, MAX_SCALE_MULT);
     } else {
         m_keepAspectRatio = true;
+        m_scaleMultiplier = 1.0f;
     }
 
     this->setID("custom-image-popup"_spr);
@@ -511,30 +577,29 @@ bool CustomImagePopup::init(EditableTarget target, OnUiChangedCallback onChanged
     );
     subtitle->setColor({ 125, 235, 255 });
     subtitle->limitLabelWidth(360.f, 0.36f, 0.16f);
-    subtitle->setPosition({ m_size.width / 2.f, m_size.height - 45.f });
+    subtitle->setPosition({ m_size.width / 2.f, m_size.height - 44.f });
     m_mainLayer->addChild(subtitle);
 
-    // Left column (matching Image 2 Panel 2!): "Click to upload image" + Green Upload Box + Toggle + Continue
-    float leftX = 122.f;
+    float leftX = 124.f;
 
     auto uploadTitle = CCLabelBMFont::create("Click to upload image", "bigFont.fnt");
     uploadTitle->setColor({ 255, 230, 120 });
-    uploadTitle->limitLabelWidth(185.f, 0.36f, 0.16f);
-    uploadTitle->setPosition({ leftX, 222.f });
+    uploadTitle->limitLabelWidth(185.f, 0.34f, 0.16f);
+    uploadTitle->setPosition({ leftX, 238.f });
     m_mainLayer->addChild(uploadTitle);
 
     auto uploadBtnVisual = CCNode::create();
-    uploadBtnVisual->setContentSize({ 122.f, 92.f });
+    uploadBtnVisual->setContentSize({ 112.f, 74.f });
     uploadBtnVisual->setAnchorPoint({ 0.5f, 0.5f });
 
     auto uploadFrame = NineSlice::create("GJ_button_01.png");
-    uploadFrame->setContentSize({ 122.f, 92.f });
-    uploadFrame->setPosition({ 61.f, 46.f });
+    uploadFrame->setContentSize({ 112.f, 74.f });
+    uploadFrame->setPosition({ 56.f, 37.f });
     uploadBtnVisual->addChild(uploadFrame);
 
     if (auto upIcon = CCSprite::create("icon-upload.png"_spr)) {
-        limitNodeSize(upIcon, { 58.f, 58.f }, 1.f, 0.1f);
-        upIcon->setPosition({ 61.f, 48.f });
+        limitNodeSize(upIcon, { 48.f, 48.f }, 1.f, 0.1f);
+        upIcon->setPosition({ 56.f, 38.f });
         uploadBtnVisual->addChild(upIcon, 2);
     }
 
@@ -544,27 +609,27 @@ bool CustomImagePopup::init(EditableTarget target, OnUiChangedCallback onChanged
         menu_selector(CustomImagePopup::onUploadClick)
     );
     uploadBtn->setID("upload-image-btn"_spr);
-    uploadBtn->setPosition({ leftX, 162.f });
+    uploadBtn->setPosition({ leftX, 188.f });
     m_buttonMenu->addChild(uploadBtn);
 
     m_fileLabel = CCLabelBMFont::create(
         m_existingSavedFile.empty() ? "No image selected (PNG / JPG)" : "Current custom image loaded",
         "chatFont.fnt"
     );
-    m_fileLabel->setScale(0.62f);
+    m_fileLabel->setScale(0.60f);
     m_fileLabel->setColor({ 220, 230, 240 });
-    m_fileLabel->limitLabelWidth(190.f, 0.62f, 0.25f);
-    m_fileLabel->setPosition({ leftX, 102.f });
+    m_fileLabel->limitLabelWidth(195.f, 0.60f, 0.25f);
+    m_fileLabel->setPosition({ leftX, 140.f });
     m_mainLayer->addChild(m_fileLabel);
 
     // Keep Aspect Ratio / Cover Fit toggle
     auto aspectToggle = CCMenuItemToggler::createWithStandardSprites(
         this,
         menu_selector(CustomImagePopup::onToggleAspect),
-        0.62f
+        0.58f
     );
     aspectToggle->toggle(m_keepAspectRatio);
-    aspectToggle->setPosition({ leftX - 66.f, 78.f });
+    aspectToggle->setPosition({ leftX - 68.f, 118.f });
     m_buttonMenu->addChild(aspectToggle);
 
     auto aspectLbl = CCLabelBMFont::create(
@@ -572,68 +637,94 @@ bool CustomImagePopup::init(EditableTarget target, OnUiChangedCallback onChanged
         "bigFont.fnt"
     );
     aspectLbl->setAnchorPoint({ 0.f, 0.5f });
-    aspectLbl->limitLabelWidth(145.f, 0.30f, 0.15f);
-    aspectLbl->setPosition({ leftX - 48.f, 78.f });
+    aspectLbl->limitLabelWidth(150.f, 0.28f, 0.14f);
+    aspectLbl->setPosition({ leftX - 50.f, 118.f });
     m_mainLayer->addChild(aspectLbl);
 
+    // Live Size Slider row!
+    auto sizeTitle = CCLabelBMFont::create("Size:", "goldFont.fnt");
+    sizeTitle->setScale(0.46f);
+    sizeTitle->setAnchorPoint({ 0.f, 0.5f });
+    sizeTitle->setPosition({ 24.f, 92.f });
+    m_mainLayer->addChild(sizeTitle);
+
+    m_sizeSlider = Slider::create(this, menu_selector(CustomImagePopup::onSizeSlider), 0.58f);
+    m_sizeSlider->setPosition({ 124.f, 92.f });
+    m_sizeSlider->setValue(scaleToSlider(m_scaleMultiplier));
+    m_mainLayer->addChild(m_sizeSlider, 3);
+
+    m_sizeLabel = CCLabelBMFont::create("100%", "bigFont.fnt");
+    m_sizeLabel->setScale(0.32f);
+    m_sizeLabel->setAnchorPoint({ 0.f, 0.5f });
+    m_sizeLabel->setPosition({ 192.f, 92.f });
+    m_mainLayer->addChild(m_sizeLabel);
+
+    // "Live Preview on Screen" Peek button right under the slider!
+    auto peekSpr = ButtonSprite::create("Live Screen Size Preview", "goldFont.fnt", "GJ_button_05.png", 0.68f);
+    peekSpr->setScale(0.62f);
+    auto peekBtn = CCMenuItemSpriteExtra::create(
+        peekSpr,
+        this,
+        menu_selector(CustomImagePopup::onToggleLivePeek)
+    );
+    peekBtn->setID("live-peek-btn"_spr);
+    peekBtn->setPosition({ leftX, 66.f });
+    m_buttonMenu->addChild(peekBtn);
+
     // Continue & optional Reset buttons
-    auto continueSpr = ButtonSprite::create("Continue", "goldFont.fnt", "GJ_button_01.png", 0.82f);
-    continueSpr->setScale(0.82f);
+    auto continueSpr = ButtonSprite::create("Continue", "goldFont.fnt", "GJ_button_01.png", 0.80f);
+    continueSpr->setScale(0.78f);
     m_continueBtn = CCMenuItemSpriteExtra::create(
         continueSpr,
         this,
         menu_selector(CustomImagePopup::onContinue)
     );
     m_continueBtn->setID("continue-custom-btn"_spr);
-    m_continueBtn->setPosition({ m_existingSavedFile.empty() ? leftX : leftX + 42.f, 38.f });
+    m_continueBtn->setPosition({ m_existingSavedFile.empty() ? leftX : leftX + 44.f, 30.f });
     m_buttonMenu->addChild(m_continueBtn);
 
     if (!m_existingSavedFile.empty()) {
         auto resetSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.78f);
-        resetSpr->setScale(0.74f);
-        auto resetBtn = CCMenuItemSpriteExtra::create(
-            resetSpr,
-            this,
-            menu_selector(CustomImagePopup::onReset)
-        );
-        resetBtn->setPosition({ leftX - 52.f, 38.f });
+        resetSpr->setScale(0.70f);
+        auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(CustomImagePopup::onReset));
+        resetBtn->setPosition({ leftX - 52.f, 30.f });
         m_buttonMenu->addChild(resetBtn);
     }
 
-    // Right column (matching Image 2 Panel 2!): Before UI -> New UI live previews
-    float rightX = 334.f;
+    // Right column: Before UI -> New UI live previews
+    float rightX = 342.f;
 
     auto beforeCard = createInsetPanel({ 184.f, 84.f }, 105);
-    beforeCard->setPosition({ rightX, 194.f });
+    beforeCard->setPosition({ rightX, 202.f });
     m_mainLayer->addChild(beforeCard);
 
     auto beforeTitle = CCLabelBMFont::create("Before UI", "goldFont.fnt");
     beforeTitle->setScale(0.48f);
-    beforeTitle->setPosition({ rightX, 224.f });
+    beforeTitle->setPosition({ rightX, 232.f });
     m_mainLayer->addChild(beforeTitle, 2);
 
     if (auto beforePreview = UiOverrideManager::createPreviewNode(m_target, { 156.f, 48.f }, true)) {
-        beforePreview->setPosition({ rightX, 184.f });
+        beforePreview->setPosition({ rightX, 192.f });
         m_mainLayer->addChild(beforePreview, 2);
     }
 
-    if (auto arrow = createDownArrow(0.50f)) {
-        arrow->setPosition({ rightX, 141.f });
+    if (auto arrow = createDownArrow(0.48f)) {
+        arrow->setPosition({ rightX, 148.f });
         m_mainLayer->addChild(arrow, 2);
     }
 
     auto newCard = createInsetPanel({ 184.f, 84.f }, 105);
-    newCard->setPosition({ rightX, 88.f });
+    newCard->setPosition({ rightX, 94.f });
     m_mainLayer->addChild(newCard);
 
     auto newTitle = CCLabelBMFont::create("New UI", "goldFont.fnt");
     newTitle->setScale(0.48f);
     newTitle->setColor({ 155, 255, 165 });
-    newTitle->setPosition({ rightX, 118.f });
+    newTitle->setPosition({ rightX, 124.f });
     m_mainLayer->addChild(newTitle, 2);
 
     m_newPreviewHolder = CCNode::create();
-    m_newPreviewHolder->setPosition({ rightX, 78.f });
+    m_newPreviewHolder->setPosition({ rightX, 84.f });
     m_mainLayer->addChild(m_newPreviewHolder, 2);
 
     if (!m_existingSavedFile.empty()) {
@@ -646,8 +737,71 @@ bool CustomImagePopup::init(EditableTarget target, OnUiChangedCallback onChanged
         m_newPreviewHolder->addChild(placeholder);
     }
 
+    // Build compact unobstructed bottom Live Peek bar (hidden until user clicks Live Screen Size Preview)
+    auto winSize = CCDirector::get()->getWinSize();
+    m_peekBar = CCNode::create();
+    m_peekBar->setContentSize({ 420.f, 44.f });
+    m_peekBar->setAnchorPoint({ 0.5f, 0.f });
+    m_peekBar->setPosition({ winSize.width / 2.f, 8.f });
+    m_peekBar->setVisible(false);
+    this->addChild(m_peekBar, 20);
+
+    auto peekBg = NineSlice::create("GJ_square05.png");
+    peekBg->setContentSize({ 420.f, 44.f });
+    peekBg->setPosition({ 210.f, 22.f });
+    peekBg->setOpacity(235);
+    m_peekBar->addChild(peekBg, 0);
+
+    auto peekLbl = CCLabelBMFont::create("Live Size:", "goldFont.fnt");
+    peekLbl->setScale(0.48f);
+    peekLbl->setAnchorPoint({ 0.f, 0.5f });
+    peekLbl->setPosition({ 12.f, 22.f });
+    m_peekBar->addChild(peekLbl, 2);
+
+    m_peekSlider = Slider::create(this, menu_selector(CustomImagePopup::onPeekSlider), 0.72f);
+    m_peekSlider->setPosition({ 156.f, 22.f });
+    m_peekSlider->setValue(scaleToSlider(m_scaleMultiplier));
+    m_peekBar->addChild(m_peekSlider, 3);
+
+    m_peekSizeLabel = CCLabelBMFont::create("100%", "bigFont.fnt");
+    m_peekSizeLabel->setScale(0.35f);
+    m_peekSizeLabel->setAnchorPoint({ 0.f, 0.5f });
+    m_peekSizeLabel->setPosition({ 238.f, 22.f });
+    m_peekBar->addChild(m_peekSizeLabel, 2);
+
+    auto peekMenu = CCMenu::create();
+    peekMenu->setPosition({ 0.f, 0.f });
+    m_peekBar->addChild(peekMenu, 4);
+
+    auto rstSzSpr = ButtonSprite::create("100%", "goldFont.fnt", "GJ_button_04.png", 0.65f);
+    rstSzSpr->setScale(0.56f);
+    auto rstSzBtn = CCMenuItemSpriteExtra::create(rstSzSpr, this, menu_selector(CustomImagePopup::onResetSize));
+    rstSzBtn->setPosition({ 300.f, 22.f });
+    peekMenu->addChild(rstSzBtn);
+
+    auto backPopSpr = ButtonSprite::create("Back", "goldFont.fnt", "GJ_button_02.png", 0.65f);
+    backPopSpr->setScale(0.56f);
+    auto backPopBtn = CCMenuItemSpriteExtra::create(backPopSpr, this, menu_selector(CustomImagePopup::onToggleLivePeek));
+    backPopBtn->setPosition({ 348.f, 22.f });
+    peekMenu->addChild(backPopBtn);
+
+    auto donePeekSpr = ButtonSprite::create("Apply", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+    donePeekSpr->setScale(0.58f);
+    auto donePeekBtn = CCMenuItemSpriteExtra::create(donePeekSpr, this, menu_selector(CustomImagePopup::onContinue));
+    donePeekBtn->setPosition({ 394.f, 22.f });
+    peekMenu->addChild(donePeekBtn);
+
+    syncSizeLabels();
     updateContinueState();
     return true;
+}
+
+void CustomImagePopup::onClose(CCObject* sender) {
+    if (!m_applied) {
+        // Restore previously saved state if user closed without clicking Continue/Apply
+        UiOverrideManager::get().applyOverrideToTarget(m_target);
+    }
+    Popup::onClose(sender);
 }
 
 void CustomImagePopup::onUploadClick(CCObject*) {
@@ -669,10 +823,7 @@ void CustomImagePopup::onUploadClick(CCObject*) {
             }
 
             auto pathOpt = res.unwrap();
-            if (!pathOpt) {
-                // User cancelled picker
-                return;
-            }
+            if (!pathOpt) return;
 
             auto chosen = *pathOpt;
             auto testSpr = UiOverrideManager::createSpriteFromImagePath(chosen);
@@ -690,10 +841,11 @@ void CustomImagePopup::onUploadClick(CCObject*) {
                 std::string fname = fnameOpt ? fnameOpt->string() : chosen.string();
                 m_fileLabel->setString(fname.c_str());
                 m_fileLabel->setColor({ 145, 255, 165 });
-                m_fileLabel->limitLabelWidth(190.f, 0.62f, 0.25f);
+                m_fileLabel->limitLabelWidth(195.f, 0.60f, 0.25f);
             }
 
             updateNewPreview(chosen);
+            applyLivePreviewToScreen();
             updateContinueState();
         }
     );
@@ -713,7 +865,77 @@ void CustomImagePopup::updateNewPreview(asp::fs::Path const& imgPath) {
     }
 
     limitNodeSize(spr, { 156.f, 48.f }, 1.f, 0.05f);
+    // Reflect size slider proportionally inside the New UI card too (clamped so it doesn't overflow card)
+    float cardScaleFactor = std::clamp(m_scaleMultiplier, 0.35f, 1.35f);
+    spr->setScale(spr->getScale() * cardScaleFactor);
     m_newPreviewHolder->addChild(spr);
+}
+
+void CustomImagePopup::applyLivePreviewToScreen() {
+    if (!m_selectedSourcePath.has_value() && m_existingSavedFile.empty()) return;
+
+    UiOverride previewOv = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
+    previewOv.mode = OverrideMode::CustomImage;
+    previewOv.customImageFile = m_existingSavedFile;
+    previewOv.keepAspectRatio = m_keepAspectRatio;
+    previewOv.scaleMultiplier = m_scaleMultiplier;
+    previewOv.opacity = 255;
+    previewOv.hidden = false;
+
+    UiOverrideManager::get().applyLiveOverrideToTarget(m_target, previewOv, m_selectedSourcePath);
+}
+
+void CustomImagePopup::syncSizeLabels() {
+    int pct = static_cast<int>(std::lround(m_scaleMultiplier * 100.f));
+    std::string txt = fmt::format("{}%", pct);
+    if (m_sizeLabel) m_sizeLabel->setString(txt.c_str());
+    if (m_peekSizeLabel) m_peekSizeLabel->setString(txt.c_str());
+}
+
+void CustomImagePopup::onSizeSlider(CCObject*) {
+    if (!m_sizeSlider) return;
+    m_scaleMultiplier = sliderToScale(m_sizeSlider->getValue());
+    if (m_peekSlider) m_peekSlider->setValue(scaleToSlider(m_scaleMultiplier));
+    syncSizeLabels();
+    applyLivePreviewToScreen();
+    if (m_selectedSourcePath.has_value()) {
+        updateNewPreview(*m_selectedSourcePath);
+    } else if (!m_existingSavedFile.empty()) {
+        updateNewPreview(UiOverrideManager::get().getImagesDir() / m_existingSavedFile);
+    }
+}
+
+void CustomImagePopup::onPeekSlider(CCObject*) {
+    if (!m_peekSlider) return;
+    m_scaleMultiplier = sliderToScale(m_peekSlider->getValue());
+    if (m_sizeSlider) m_sizeSlider->setValue(scaleToSlider(m_scaleMultiplier));
+    syncSizeLabels();
+    applyLivePreviewToScreen();
+}
+
+void CustomImagePopup::onResetSize(CCObject*) {
+    m_scaleMultiplier = 1.0f;
+    if (m_sizeSlider) m_sizeSlider->setValue(scaleToSlider(1.0f));
+    if (m_peekSlider) m_peekSlider->setValue(scaleToSlider(1.0f));
+    syncSizeLabels();
+    applyLivePreviewToScreen();
+}
+
+void CustomImagePopup::onToggleLivePeek(CCObject*) {
+    if (!m_selectedSourcePath.has_value() && m_existingSavedFile.empty()) {
+        Notification::create("Upload an image first to preview its live size!", NotificationIcon::Warning)->show();
+        return;
+    }
+
+    m_livePeekActive = !m_livePeekActive;
+    if (m_mainLayer) m_mainLayer->setVisible(!m_livePeekActive);
+    if (m_peekBar) m_peekBar->setVisible(m_livePeekActive);
+    // Remove dark dim overlay while peeking so the homescreen is 100% clear!
+    this->setOpacity(m_livePeekActive ? 0 : 105);
+
+    if (m_livePeekActive) {
+        applyLivePreviewToScreen();
+    }
 }
 
 void CustomImagePopup::updateContinueState() {
@@ -725,8 +947,8 @@ void CustomImagePopup::updateContinueState() {
 
 void CustomImagePopup::onToggleAspect(CCObject* sender) {
     auto toggle = static_cast<CCMenuItemToggler*>(sender);
-    // Note: CCMenuItemToggler flips state right after callback runs, so invert isToggled()
     m_keepAspectRatio = !toggle->isToggled();
+    applyLivePreviewToScreen();
 }
 
 void CustomImagePopup::onContinue(CCObject*) {
@@ -746,14 +968,17 @@ void CustomImagePopup::onContinue(CCObject*) {
         return;
     }
 
-    UiOverride ov;
+    UiOverride ov = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
     ov.mode = OverrideMode::CustomImage;
     ov.customImageFile = finalSavedFile;
     ov.keepAspectRatio = m_keepAspectRatio;
+    ov.scaleMultiplier = m_scaleMultiplier;
     ov.opacity = 255;
+    ov.hidden = false;
 
     UiOverrideManager::get().setOverride(m_target.key, ov);
     UiOverrideManager::get().applyOverrideToTarget(m_target);
+    m_applied = true;
 
     Notification::create(
         fmt::format("Applied custom image to {}!", m_target.displayName),
@@ -769,6 +994,7 @@ void CustomImagePopup::onContinue(CCObject*) {
 void CustomImagePopup::onReset(CCObject*) {
     UiOverrideManager::get().removeOverride(m_target.key);
     UiOverrideManager::get().restoreTarget(m_target);
+    m_applied = true;
 
     Notification::create(
         fmt::format("Reset {} to default", m_target.displayName),
@@ -778,6 +1004,226 @@ void CustomImagePopup::onReset(CCObject*) {
     if (m_onChanged) {
         m_onChanged();
     }
+    this->onClose(nullptr);
+}
+
+// ============================================================================
+// EditLabelTextPopup (Edit existing GD label text, font, and color!)
+// ============================================================================
+
+EditLabelTextPopup* EditLabelTextPopup::create(EditableTarget target, OnUiChangedCallback onChanged) {
+    auto ret = new EditLabelTextPopup();
+    if (ret && ret->init(std::move(target), std::move(onChanged))) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
+    if (!Popup::init(430.f, 285.f, "GJ_square01.png")) return false;
+
+    m_target = std::move(target);
+    m_onChanged = std::move(onChanged);
+
+    if (auto lbl = typeinfo_cast<CCLabelBMFont*>(m_target.node)) {
+        if (auto s = lbl->getString()) m_text = s;
+        if (auto f = lbl->getFntFile()) m_fontFile = f;
+        m_color = lbl->getColor();
+    }
+    if (auto ov = UiOverrideManager::get().getOverride(m_target.key)) {
+        if (!ov->customText.empty()) m_text = ov->customText;
+        if (!ov->customFont.empty()) m_fontFile = ov->customFont;
+        if (ov->mode == OverrideMode::Tint) m_color = ov->tintColor;
+    }
+
+    this->setTitle("Edit Label Text", "goldFont.fnt", 0.80f, 22.f);
+
+    // Text input
+    m_textInput = TextInput::create(220.f, "Enter custom text...", "bigFont.fnt");
+    m_textInput->setString(m_text);
+    m_textInput->setPosition({ 128.f, 226.f });
+    m_textInput->setCallback([this](std::string const& v) {
+        m_text = v;
+        this->updatePreview();
+    });
+    m_mainLayer->addChild(m_textInput, 3);
+
+    // Live preview box
+    auto prevBg = createInsetPanel({ 210.f, 52.f }, 110);
+    prevBg->setPosition({ 128.f, 168.f });
+    m_mainLayer->addChild(prevBg, 1);
+
+    m_previewHolder = CCNode::create();
+    m_previewHolder->setPosition({ 128.f, 168.f });
+    m_mainLayer->addChild(m_previewHolder, 2);
+
+    // Color preset buttons (White, GD Green, Gold, Cyan, Pink, Red + Color Wheel)
+    auto colLbl = CCLabelBMFont::create("Color:", "goldFont.fnt");
+    colLbl->setScale(0.46f);
+    colLbl->setAnchorPoint({ 0.f, 0.5f });
+    colLbl->setPosition({ 24.f, 126.f });
+    m_mainLayer->addChild(colLbl);
+
+    struct Swatch { char const* name; ccColor3B col; };
+    std::vector<Swatch> swatches = {
+        { "White", { 255, 255, 255 } },
+        { "Green", { 125, 255, 65 } },
+        { "Gold", { 255, 215, 45 } },
+        { "Cyan", { 75, 240, 255 } },
+        { "Pink", { 255, 100, 210 } },
+        { "Red", { 255, 75, 75 } },
+    };
+
+    auto swatchMenu = CCMenu::create();
+    swatchMenu->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(swatchMenu, 3);
+
+    float sx = 38.f;
+    for (auto const& sw : swatches) {
+        auto sq = CCSprite::createWithSpriteFrameName("whiteSquare60_001.png");
+        sq->setScale(0.36f);
+        sq->setColor(sw.col);
+        ccColor3B c = sw.col;
+        auto btn = CCMenuItemExt::createSpriteExtra(sq, [this, c](CCMenuItemSpriteExtra*) {
+            m_color = c;
+            this->updatePreview();
+        });
+        btn->setPosition({ sx, 102.f });
+        swatchMenu->addChild(btn);
+        sx += 28.f;
+    }
+
+    if (auto rb = CCSprite::create("rainbow-btn.png"_spr)) {
+        limitNodeSize(rb, { 24.f, 24.f }, 1.f, 0.1f);
+        auto wheelBtn = CCMenuItemExt::createSpriteExtra(rb, [this](CCMenuItemSpriteExtra*) {
+            auto cp = ColorPickPopup::create(m_color);
+            cp->setCallback([this](ccColor4B const& chosen) {
+                m_color = to3B(chosen);
+                this->updatePreview();
+            });
+            cp->show();
+        });
+        wheelBtn->setPosition({ sx + 2.f, 102.f });
+        swatchMenu->addChild(wheelBtn);
+    }
+
+    // Right side: Scrollable GD Font Picker!
+    auto fntHeader = CCLabelBMFont::create("Choose Font:", "goldFont.fnt");
+    fntHeader->setScale(0.50f);
+    fntHeader->setPosition({ 332.f, 238.f });
+    m_mainLayer->addChild(fntHeader);
+
+    m_fontNameLabel = CCLabelBMFont::create(m_fontFile.c_str(), "chatFont.fnt");
+    m_fontNameLabel->setScale(0.58f);
+    m_fontNameLabel->setColor({ 155, 255, 165 });
+    m_fontNameLabel->setPosition({ 332.f, 222.f });
+    m_mainLayer->addChild(m_fontNameLabel);
+
+    auto fontBox = createInsetPanel({ 166.f, 152.f }, 105);
+    fontBox->setPosition({ 332.f, 138.f });
+    m_mainLayer->addChild(fontBox, 1);
+
+    auto scroll = ScrollLayer::create({ 156.f, 142.f });
+    scroll->setPosition({ 254.f, 67.f });
+    m_mainLayer->addChild(scroll, 3);
+
+    auto const& fonts = CustomContentManager::getGdFontPresets();
+    float rowH = 26.f;
+    float totalH = std::max(142.f, static_cast<float>(fonts.size()) * rowH + 4.f);
+    scroll->m_contentLayer->setContentSize({ 156.f, totalH });
+
+    auto fontMenu = CCMenu::create();
+    fontMenu->setPosition({ 0.f, 0.f });
+    fontMenu->setContentSize({ 156.f, totalH });
+    scroll->m_contentLayer->addChild(fontMenu);
+
+    for (size_t i = 0; i < fonts.size(); ++i) {
+        auto const& fp = fonts[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 2.f;
+
+        auto rowNode = CCNode::create();
+        rowNode->setContentSize({ 148.f, 22.f });
+        auto rowBg = NineSlice::create("square02b_001.png", { 0.f, 0.f, 80.f, 80.f });
+        rowBg->setScale(0.5f);
+        rowBg->setContentSize({ 296.f, 44.f });
+        rowBg->setPosition({ 74.f, 11.f });
+        rowBg->setColor({ 40, 45, 70 });
+        rowBg->setOpacity(170);
+        rowNode->addChild(rowBg);
+
+        auto sample = CCLabelBMFont::create(fp.label.c_str(), fp.id.c_str());
+        if (!sample) sample = CCLabelBMFont::create(fp.label.c_str(), "bigFont.fnt");
+        sample->limitLabelWidth(136.f, 0.42f, 0.14f);
+        sample->setPosition({ 74.f, 11.f });
+        rowNode->addChild(sample, 2);
+
+        std::string fontId = fp.id;
+        auto btn = CCMenuItemExt::createSpriteExtra(rowNode, [this, fontId](CCMenuItemSpriteExtra*) {
+            m_fontFile = fontId;
+            this->updatePreview();
+        });
+        btn->setPosition({ 78.f, y });
+        fontMenu->addChild(btn);
+    }
+    scroll->moveToTop();
+
+    // Bottom buttons
+    auto resetSpr = ButtonSprite::create("Reset", "goldFont.fnt", "GJ_button_06.png", 0.78f);
+    resetSpr->setScale(0.72f);
+    auto resetBtn = CCMenuItemSpriteExtra::create(resetSpr, this, menu_selector(EditLabelTextPopup::onReset));
+    resetBtn->setPosition({ 146.f, 34.f });
+    m_buttonMenu->addChild(resetBtn);
+
+    auto applySpr = ButtonSprite::create("Apply", "goldFont.fnt", "GJ_button_01.png", 0.78f);
+    applySpr->setScale(0.78f);
+    auto applyBtn = CCMenuItemSpriteExtra::create(applySpr, this, menu_selector(EditLabelTextPopup::onApply));
+    applyBtn->setPosition({ 274.f, 34.f });
+    m_buttonMenu->addChild(applyBtn);
+
+    updatePreview();
+    return true;
+}
+
+void EditLabelTextPopup::updatePreview() {
+    if (m_fontNameLabel) {
+        m_fontNameLabel->setString(m_fontFile.c_str());
+    }
+    if (!m_previewHolder) return;
+    m_previewHolder->removeAllChildren();
+
+    std::string shown = m_text.empty() ? "Sample Text" : m_text;
+    auto lbl = CCLabelBMFont::create(shown.c_str(), m_fontFile.c_str());
+    if (!lbl) lbl = CCLabelBMFont::create(shown.c_str(), "bigFont.fnt");
+    if (lbl) {
+        lbl->setColor(m_color);
+        lbl->limitLabelWidth(190.f, 0.65f, 0.15f);
+        m_previewHolder->addChild(lbl);
+    }
+}
+
+void EditLabelTextPopup::onApply(CCObject*) {
+    UiOverride ov = UiOverrideManager::get().getOverride(m_target.key).value_or(UiOverride{});
+    ov.customText = m_text;
+    ov.customFont = m_fontFile;
+    ov.mode = OverrideMode::Tint;
+    ov.tintColor = m_color;
+    ov.opacity = 255;
+    ov.hidden = false;
+
+    UiOverrideManager::get().setOverride(m_target.key, ov);
+    UiOverrideManager::get().applyOverrideToTarget(m_target);
+    Notification::create("Updated label text & font!", NotificationIcon::Success)->show();
+    if (m_onChanged) m_onChanged();
+    this->onClose(nullptr);
+}
+
+void EditLabelTextPopup::onReset(CCObject*) {
+    UiOverrideManager::get().removeOverride(m_target.key);
+    UiOverrideManager::get().restoreTarget(m_target);
+    Notification::create("Reset label to default", NotificationIcon::Success)->show();
+    if (m_onChanged) m_onChanged();
     this->onClose(nullptr);
 }
 

@@ -1,15 +1,37 @@
+#include "CustomContentManager.hpp"
 #include "QuickUiOverlay.hpp"
 #include "UiOverrideManager.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/binding/CCMenuItemToggler.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/modify/ChallengesPage.hpp>
 #include <Geode/modify/CreatorLayer.hpp>
+#include <Geode/modify/DailyLevelPage.hpp>
+#include <Geode/modify/EditLevelLayer.hpp>
 #include <Geode/modify/GJGarageLayer.hpp>
+#include <Geode/modify/GJShopLayer.hpp>
+#include <Geode/modify/GauntletSelectLayer.hpp>
+#include <Geode/modify/LeaderboardsLayer.hpp>
 #include <Geode/modify/LevelBrowserLayer.hpp>
+#include <Geode/modify/LevelCell.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/modify/LevelSearchLayer.hpp>
 #include <Geode/modify/LevelSelectLayer.hpp>
+#include <Geode/modify/LoadingLayer.hpp>
 #include <Geode/modify/MenuGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/ProfilePage.hpp>
+#include <Geode/modify/RewardsPage.hpp>
+#include <Geode/modify/SecretLayer.hpp>
+#include <Geode/modify/SecretLayer2.hpp>
+#include <Geode/modify/SecretLayer4.hpp>
+#include <Geode/modify/SecretLayer5.hpp>
+#include <Geode/modify/SecretRewardsLayer.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
+#include <Geode/ui/NineSlice.hpp>
+#include <Geode/ui/Notification.hpp>
 
 using namespace geode::prelude;
 using namespace quickui;
@@ -19,6 +41,9 @@ namespace {
 constexpr auto OVERLAY_ID = "quickui.quickui/edit-overlay";
 constexpr auto TOGGLE_BTN_ID = "quickui.quickui/toggle-button";
 constexpr auto CORNER_MENU_ID = "quickui.quickui/corner-menu";
+constexpr auto LEVEL_PICKER_BAR_ID = "quickui.quickui/level-picker-bar";
+constexpr auto LEVEL_PICKER_COUNT_ID = "quickui.quickui/level-picker-count";
+constexpr auto LEVEL_CELL_CHECK_MENU_ID = "quickui.quickui/level-cell-check-menu";
 
 CircleButtonSprite* makePaintbrushSprite(bool active, CircleBaseSize size) {
     return CircleButtonSprite::createWithSprite(
@@ -31,79 +56,108 @@ CircleButtonSprite* makePaintbrushSprite(bool active, CircleBaseSize size) {
 
 void setToggleButtonVisual(CCMenuItemSpriteExtra* btn, bool active, CircleBaseSize size) {
     if (!btn) return;
-    auto newSpr = makePaintbrushSprite(active, size);
-    if (newSpr) {
+    if (auto newSpr = makePaintbrushSprite(active, size)) {
         btn->setNormalImage(newSpr);
     }
 }
 
-void toggleEditModeOnLayer(
-    CCLayer* layer,
+void toggleEditModeOnContainer(
+    CCNode* container,
     std::string const& layerName,
     CCMenuItemSpriteExtra* toggleBtn,
     CircleBaseSize btnSize
 ) {
-    if (!layer) return;
+    if (!container) return;
 
-    if (auto existing = layer->getChildByID(OVERLAY_ID)) {
+    if (auto existing = container->getChildByID(OVERLAY_ID)) {
         existing->removeFromParent();
         setToggleButtonVisual(toggleBtn, false, btnSize);
         return;
     }
 
     auto overlay = QuickUiOverlay::create(
-        layer,
+        container,
         layerName,
         [toggleBtn, btnSize]() {
             setToggleButtonVisual(toggleBtn, false, btnSize);
         }
     );
     if (overlay) {
-        layer->addChild(overlay, 1000);
+        container->addChild(overlay, 1000);
         setToggleButtonVisual(toggleBtn, true, btnSize);
     }
 }
 
-void attachQuickUiToMenuLayer(MenuLayer* layer) {
-    if (!layer) return;
+void updateActiveLevelPickerBarCount() {
+    auto scene = CCDirector::get()->getRunningScene();
+    if (!scene) return;
+    auto count = CustomContentManager::get().getLevelPicker().pendingLevels.size();
 
-    // Apply saved overrides right away and again after late-priority mods finish adding buttons
-    UiOverrideManager::get().applyAllForLayer(layer, "MenuLayer");
-
-    Ref<MenuLayer> safeLayer = layer;
-    geode::queueInMainThread([safeLayer]() {
-        if (safeLayer && safeLayer->getParent()) {
-            UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
+    if (auto children = scene->getChildren()) {
+        for (auto child : CCArrayExt<CCNode*>(children)) {
+            if (!child) continue;
+            if (auto bar = child->getChildByID(LEVEL_PICKER_BAR_ID)) {
+                if (auto lbl = typeinfo_cast<CCLabelBMFont*>(bar->getChildByID(LEVEL_PICKER_COUNT_ID))) {
+                    lbl->setString(fmt::format("Picking Levels: {}", count).c_str());
+                }
+            }
         }
-    });
-
-    auto bottomMenu = layer->getChildByID("bottom-menu");
-    if (!bottomMenu) return;
-
-    auto spr = makePaintbrushSprite(false, CircleBaseSize::MediumAlt);
-    auto toggleBtn = CCMenuItemExt::createSpriteExtra(
-        spr,
-        [safeLayer](CCMenuItemSpriteExtra* self) {
-            if (!safeLayer) return;
-            toggleEditModeOnLayer(safeLayer, "MenuLayer", self, CircleBaseSize::MediumAlt);
-        }
-    );
-    toggleBtn->setID(TOGGLE_BTN_ID);
-
-    // Place on the left side of bottom-menu, matching the exact position in the mockup!
-    if (auto children = bottomMenu->getChildren(); children && children->count() > 0) {
-        bottomMenu->insertBefore(toggleBtn, static_cast<CCNode*>(children->objectAtIndex(0)));
-    } else {
-        bottomMenu->addChild(toggleBtn);
     }
-    bottomMenu->updateLayout();
 }
 
-bool overlapsAnyExistingButton(CCLayer* layer, CCPoint candidate, float radius) {
-    if (!layer) return false;
+void attachLevelPickerBarIfNeeded(CCLayer* layer) {
+    if (!layer || !CustomContentManager::get().getLevelPicker().active) return;
+    if (layer->getChildByID(LEVEL_PICKER_BAR_ID)) return;
+
+    auto winSize = CCDirector::get()->getWinSize();
+    auto count = CustomContentManager::get().getLevelPicker().pendingLevels.size();
+
+    auto bar = CCNode::create();
+    bar->setID(LEVEL_PICKER_BAR_ID);
+    bar->setContentSize({ 310.f, 34.f });
+    bar->setAnchorPoint({ 0.5f, 1.f });
+    bar->setPosition({ winSize.width / 2.f, winSize.height - 5.f });
+    layer->addChild(bar, 1020);
+
+    auto bg = NineSlice::create("GJ_square05.png");
+    bg->setContentSize({ 310.f, 34.f });
+    bg->setPosition({ 155.f, 17.f });
+    bg->setOpacity(240);
+    bar->addChild(bg, 0);
+
+    auto lbl = CCLabelBMFont::create(fmt::format("Picking Levels: {}", count).c_str(), "goldFont.fnt");
+    lbl->setID(LEVEL_PICKER_COUNT_ID);
+    lbl->limitLabelWidth(145.f, 0.52f, 0.20f);
+    lbl->setAnchorPoint({ 0.f, 0.5f });
+    lbl->setPosition({ 12.f, 17.f });
+    bar->addChild(lbl, 2);
+
+    auto menu = CCMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    bar->addChild(menu, 3);
+
+    auto contSpr = ButtonSprite::create("Continue", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+    contSpr->setScale(0.58f);
+    auto contBtn = CCMenuItemExt::createSpriteExtra(contSpr, [](CCMenuItemSpriteExtra*) {
+        CustomContentManager::get().finishLevelPickingAndReturn();
+    });
+    contBtn->setPosition({ 212.f, 17.f });
+    menu->addChild(contBtn);
+
+    auto cancelSpr = ButtonSprite::create("Cancel", "goldFont.fnt", "GJ_button_06.png", 0.7f);
+    cancelSpr->setScale(0.55f);
+    auto cancelBtn = CCMenuItemExt::createSpriteExtra(cancelSpr, [](CCMenuItemSpriteExtra*) {
+        CustomContentManager::get().cancelLevelPicking();
+    });
+    cancelBtn->setPosition({ 278.f, 17.f });
+    menu->addChild(cancelBtn);
+}
+
+bool overlapsAnyExistingButton(CCNode* container, CCPoint candidate, float radius) {
+    if (!container) return false;
     CCRect probe(candidate.x - radius, candidate.y - radius, radius * 2.f, radius * 2.f);
 
-    auto children = layer->getChildren();
+    auto children = container->getChildren();
     if (!children) return false;
 
     for (auto child : CCArrayExt<CCNode*>(children)) {
@@ -124,10 +178,9 @@ bool overlapsAnyExistingButton(CCLayer* layer, CCPoint candidate, float radius) 
     return false;
 }
 
-CCPoint findCollisionFreeCornerPos(CCLayer* layer) {
+CCPoint findCollisionFreeCornerPos(CCNode* container) {
     auto winSize = CCDirector::get()->getWinSize();
 
-    // Ordered ergonomic edge spots (left rail first, then corners & top/bottom edges)
     std::vector<CCPoint> candidates = {
         ccp(24.f, winSize.height * 0.52f),
         ccp(24.f, 26.f),
@@ -143,15 +196,14 @@ CCPoint findCollisionFreeCornerPos(CCLayer* layer) {
     };
 
     for (auto const& pos : candidates) {
-        if (!overlapsAnyExistingButton(layer, pos, 20.f)) {
+        if (!overlapsAnyExistingButton(container, pos, 20.f)) {
             return pos;
         }
     }
 
-    // Fine-grained scan along the left rail if every preset spot is occupied
     for (float y = winSize.height - 64.f; y >= 28.f; y -= 22.f) {
         CCPoint pos = ccp(24.f, y);
-        if (!overlapsAnyExistingButton(layer, pos, 18.f)) {
+        if (!overlapsAnyExistingButton(container, pos, 18.f)) {
             return pos;
         }
     }
@@ -159,31 +211,86 @@ CCPoint findCollisionFreeCornerPos(CCLayer* layer) {
     return ccp(24.f, winSize.height * 0.5f);
 }
 
-CCNode* findPreferredLayoutMenu(CCLayer* layer, std::string const& layerName) {
-    if (!layer) return nullptr;
+CCNode* findPreferredLayoutMenu(CCNode* container, std::string const& layerName) {
+    if (!container) return nullptr;
 
-    // Official geode.node-ids layout-managed menus designed for mod buttons (zero overlap)
     if (layerName == "CreatorLayer" || layerName == "LevelSearchLayer") {
-        if (auto menu = layer->getChildByID("bottom-left-menu"); menu && menu->getLayout()) {
+        if (auto menu = container->getChildByID("bottom-left-menu"); menu && menu->getLayout()) {
             return menu;
         }
     } else if (layerName == "GJGarageLayer") {
-        if (auto menu = layer->getChildByID("shards-menu"); menu && menu->getLayout()) {
+        if (auto menu = container->getChildByID("shards-menu"); menu && menu->getLayout()) {
             return menu;
         }
     }
     return nullptr;
 }
 
-void attachQuickUiToSecondaryLayer(CCLayer* layer, std::string const& layerName) {
+void attachQuickUiToMenuLayer(MenuLayer* layer) {
     if (!layer) return;
 
-    UiOverrideManager::get().applyAllForLayer(layer, layerName);
+    // If the user went back to the Main Menu while picking levels, teleport straight to the Menu Creator!
+    if (CustomContentManager::get().getLevelPicker().active) {
+        geode::queueInMainThread([]() {
+            if (CustomContentManager::get().getLevelPicker().active) {
+                CustomContentManager::get().finishLevelPickingAndReturn();
+            }
+        });
+    }
 
-    Ref<CCLayer> safeLayer = layer;
-    geode::queueInMainThread([safeLayer, layerName]() {
+    UiOverrideManager::get().applyAllForLayer(layer, "MenuLayer");
+    CustomContentManager::get().renderElementsForLayer(layer, "MenuLayer");
+
+    Ref<MenuLayer> safeLayer = layer;
+    geode::queueInMainThread([safeLayer]() {
         if (safeLayer && safeLayer->getParent()) {
-            UiOverrideManager::get().applyAllForLayer(safeLayer, layerName);
+            UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
+            CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
+        }
+    });
+
+    auto bottomMenu = layer->getChildByID("bottom-menu");
+    if (!bottomMenu) return;
+
+    auto spr = makePaintbrushSprite(false, CircleBaseSize::MediumAlt);
+    auto toggleBtn = CCMenuItemExt::createSpriteExtra(
+        spr,
+        [safeLayer](CCMenuItemSpriteExtra* self) {
+            if (!safeLayer) return;
+            toggleEditModeOnContainer(safeLayer, "MenuLayer", self, CircleBaseSize::MediumAlt);
+        }
+    );
+    toggleBtn->setID(TOGGLE_BTN_ID);
+
+    if (auto children = bottomMenu->getChildren(); children && children->count() > 0) {
+        bottomMenu->insertBefore(toggleBtn, static_cast<CCNode*>(children->objectAtIndex(0)));
+    } else {
+        bottomMenu->addChild(toggleBtn);
+    }
+    bottomMenu->updateLayout();
+
+    // Auto-reopen Edit Mode if returning from Level Picking Mode!
+    if (CustomContentManager::get().consumePendingReopenEditLayer() == "MenuLayer") {
+        Ref<CCMenuItemSpriteExtra> safeBtn = toggleBtn;
+        geode::queueInMainThread([safeLayer, safeBtn]() {
+            if (safeLayer && safeLayer->getParent() && safeBtn) {
+                toggleEditModeOnContainer(safeLayer, "MenuLayer", safeBtn, CircleBaseSize::MediumAlt);
+            }
+        });
+    }
+}
+
+void attachQuickUiToContainer(CCNode* container, std::string const& layerName, bool isPopup = false) {
+    if (!container) return;
+
+    UiOverrideManager::get().applyAllForLayer(container, layerName);
+    CustomContentManager::get().renderElementsForLayer(container, layerName);
+
+    Ref<CCNode> safeContainer = container;
+    geode::queueInMainThread([safeContainer, layerName]() {
+        if (safeContainer && safeContainer->getParent()) {
+            UiOverrideManager::get().applyAllForLayer(safeContainer, layerName);
+            CustomContentManager::get().renderElementsForLayer(safeContainer, layerName);
         }
     });
 
@@ -194,35 +301,47 @@ void attachQuickUiToSecondaryLayer(CCLayer* layer, std::string const& layerName)
     auto spr = makePaintbrushSprite(false, CircleBaseSize::Small);
     auto toggleBtn = CCMenuItemExt::createSpriteExtra(
         spr,
-        [safeLayer, layerName](CCMenuItemSpriteExtra* self) {
-            if (!safeLayer) return;
-            toggleEditModeOnLayer(safeLayer, layerName, self, CircleBaseSize::Small);
+        [safeContainer, layerName](CCMenuItemSpriteExtra* self) {
+            if (!safeContainer) return;
+            toggleEditModeOnContainer(safeContainer, layerName, self, CircleBaseSize::Small);
         }
     );
     toggleBtn->setID(TOGGLE_BTN_ID);
 
-    // Tier 1: Place directly inside the layer's official Geode layout menu so buttons stack cleanly
-    if (auto layoutMenu = findPreferredLayoutMenu(layer, layerName)) {
-        layoutMenu->addChild(toggleBtn);
-        layoutMenu->updateLayout();
-        return;
+    if (!isPopup) {
+        if (auto layoutMenu = findPreferredLayoutMenu(container, layerName)) {
+            layoutMenu->addChild(toggleBtn);
+            layoutMenu->updateLayout();
+
+            if (CustomContentManager::get().consumePendingReopenEditLayer() == layerName) {
+                Ref<CCMenuItemSpriteExtra> safeBtn = toggleBtn;
+                geode::queueInMainThread([safeContainer, layerName, safeBtn]() {
+                    if (safeContainer && safeContainer->getParent() && safeBtn) {
+                        toggleEditModeOnContainer(safeContainer, layerName, safeBtn, CircleBaseSize::Small);
+                    }
+                });
+            }
+            return;
+        }
     }
 
-    // Tier 2: Place in a dedicated corner menu using collision-free position scanning
     auto cornerMenu = CCMenu::create();
     cornerMenu->setID(CORNER_MENU_ID);
     cornerMenu->setPosition({ 0.f, 0.f });
 
-    toggleBtn->setPosition(findCollisionFreeCornerPos(layer));
+    toggleBtn->setPosition(findCollisionFreeCornerPos(container));
     cornerMenu->addChild(toggleBtn);
-    layer->addChild(cornerMenu, 999);
+    container->addChild(cornerMenu, 999);
 
-    // Re-verify once after late-priority mods finish laying out their buttons
     Ref<CCMenuItemSpriteExtra> safeBtn = toggleBtn;
-    geode::queueInMainThread([safeLayer, safeBtn]() {
-        if (!safeLayer || !safeLayer->getParent() || !safeBtn) return;
-        if (overlapsAnyExistingButton(safeLayer, safeBtn->getPosition(), 19.f)) {
-            safeBtn->setPosition(findCollisionFreeCornerPos(safeLayer));
+    bool shouldReopen = (CustomContentManager::get().consumePendingReopenEditLayer() == layerName);
+    geode::queueInMainThread([safeContainer, safeBtn, layerName, shouldReopen]() {
+        if (!safeContainer || !safeContainer->getParent() || !safeBtn) return;
+        if (overlapsAnyExistingButton(safeContainer, safeBtn->getPosition(), 19.f)) {
+            safeBtn->setPosition(findCollisionFreeCornerPos(safeContainer));
+        }
+        if (shouldReopen) {
+            toggleEditModeOnContainer(safeContainer, layerName, safeBtn, CircleBaseSize::Small);
         }
     });
 }
@@ -230,19 +349,33 @@ void attachQuickUiToSecondaryLayer(CCLayer* layer, std::string const& layerName)
 } // namespace
 
 // ============================================================================
+// Startup Loading Screen Hook
+// ============================================================================
+
+class $modify(QuickUiLoadingLayer, LoadingLayer) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriority("LoadingLayer::init", -100);
+    }
+
+    bool init(bool refresh) {
+        if (!LoadingLayer::init(refresh)) return false;
+        UiOverrideManager::get().applyLoadingLayerOverrides(this);
+        CustomContentManager::get().renderElementsForLayer(this, "LoadingLayer");
+        return true;
+    }
+};
+
+// ============================================================================
 // Main Menu & Animated Background Hooks
 // ============================================================================
 
 class $modify(QuickUiMenuLayer, MenuLayer) {
     static void onModify(auto& self) {
-        // Run after NodeIDs and most UI mods so all menu buttons exist when QuickUi initializes
         (void)self.setHookPriority("MenuLayer::init", -100);
     }
 
     bool init() {
-        if (!MenuLayer::init()) {
-            return false;
-        }
+        if (!MenuLayer::init()) return false;
         attachQuickUiToMenuLayer(this);
         return true;
     }
@@ -250,9 +383,7 @@ class $modify(QuickUiMenuLayer, MenuLayer) {
 
 class $modify(QuickUiMenuGameLayer, MenuGameLayer) {
     bool init() {
-        if (!MenuGameLayer::init()) {
-            return false;
-        }
+        if (!MenuGameLayer::init()) return false;
         UiOverrideManager::get().enforceMenuGameBackground(this);
         return true;
     }
@@ -264,65 +395,235 @@ class $modify(QuickUiMenuGameLayer, MenuGameLayer) {
 };
 
 // ============================================================================
-// Secondary GD Menu Hooks (Creator, Garage, Level Select, Search, Browser)
+// LevelCell Checkmark Hook (for Multi-Level Picking Mode!)
+// ============================================================================
+
+class $modify(QuickUiLevelCell, LevelCell) {
+    void loadFromLevel(GJGameLevel* level) {
+        LevelCell::loadFromLevel(level);
+
+        if (!level || !CustomContentManager::get().getLevelPicker().active) return;
+        if (!m_mainLayer) return;
+
+        if (auto old = m_mainLayer->getChildByID(LEVEL_CELL_CHECK_MENU_ID)) {
+            old->removeFromParent();
+        }
+
+        auto checkMenu = CCMenu::create();
+        checkMenu->setID(LEVEL_CELL_CHECK_MENU_ID);
+        checkMenu->setPosition({ 0.f, 0.f });
+
+        Ref<GJGameLevel> safeLevel = level;
+        auto offSpr = CCSprite::createWithSpriteFrameName("GJ_checkOff_001.png");
+        auto onSpr = CCSprite::createWithSpriteFrameName("GJ_checkOn_001.png");
+        if (offSpr) offSpr->setScale(0.75f);
+        if (onSpr) onSpr->setScale(0.75f);
+
+        bool initiallyPicked = CustomContentManager::get().isLevelPicked(level);
+        auto checkBtn = CCMenuItemExt::createSpriteExtra(
+            initiallyPicked ? onSpr : offSpr,
+            [safeLevel](CCMenuItemSpriteExtra* self) {
+                if (!safeLevel) return;
+                CustomContentManager::get().togglePickedLevel(safeLevel);
+                bool nowPicked = CustomContentManager::get().isLevelPicked(safeLevel);
+                auto nextSpr = CCSprite::createWithSpriteFrameName(
+                    nowPicked ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png"
+                );
+                if (nextSpr) {
+                    nextSpr->setScale(0.75f);
+                    self->setNormalImage(nextSpr);
+                }
+                updateActiveLevelPickerBarCount();
+            }
+        );
+
+        // Place cleanly to the left of the View button on every LevelCell
+        float cellW = m_width > 10.f ? m_width : 356.f;
+        float cellH = m_height > 10.f ? m_height : 90.f;
+        checkBtn->setPosition({ cellW - 88.f, cellH * 0.5f });
+        checkMenu->addChild(checkBtn);
+        m_mainLayer->addChild(checkMenu, 25);
+    }
+};
+
+// ============================================================================
+// Core & Extended GD Full-Screen Layer Hooks
 // ============================================================================
 
 class $modify(QuickUiCreatorLayer, CreatorLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("CreatorLayer::init", -100);
-    }
-
+    static void onModify(auto& self) { (void)self.setHookPriority("CreatorLayer::init", -100); }
     bool init() {
         if (!CreatorLayer::init()) return false;
-        attachQuickUiToSecondaryLayer(this, "CreatorLayer");
+        attachQuickUiToContainer(this, "CreatorLayer");
+        attachLevelPickerBarIfNeeded(this);
         return true;
     }
 };
 
 class $modify(QuickUiGarageLayer, GJGarageLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("GJGarageLayer::init", -100);
-    }
-
+    static void onModify(auto& self) { (void)self.setHookPriority("GJGarageLayer::init", -100); }
     bool init() {
         if (!GJGarageLayer::init()) return false;
-        attachQuickUiToSecondaryLayer(this, "GJGarageLayer");
+        attachQuickUiToContainer(this, "GJGarageLayer");
         return true;
     }
 };
 
 class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("LevelSelectLayer::init", -100);
-    }
-
+    static void onModify(auto& self) { (void)self.setHookPriority("LevelSelectLayer::init", -100); }
     bool init(int page) {
         if (!LevelSelectLayer::init(page)) return false;
-        attachQuickUiToSecondaryLayer(this, "LevelSelectLayer");
+        attachQuickUiToContainer(this, "LevelSelectLayer");
         return true;
     }
 };
 
 class $modify(QuickUiLevelSearchLayer, LevelSearchLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("LevelSearchLayer::init", -100);
-    }
-
+    static void onModify(auto& self) { (void)self.setHookPriority("LevelSearchLayer::init", -100); }
     bool init(int type) {
         if (!LevelSearchLayer::init(type)) return false;
-        attachQuickUiToSecondaryLayer(this, "LevelSearchLayer");
+        attachQuickUiToContainer(this, "LevelSearchLayer");
+        attachLevelPickerBarIfNeeded(this);
         return true;
     }
 };
 
 class $modify(QuickUiLevelBrowserLayer, LevelBrowserLayer) {
-    static void onModify(auto& self) {
-        (void)self.setHookPriority("LevelBrowserLayer::init", -100);
-    }
-
+    static void onModify(auto& self) { (void)self.setHookPriority("LevelBrowserLayer::init", -100); }
     bool init(GJSearchObject* obj) {
         if (!LevelBrowserLayer::init(obj)) return false;
-        attachQuickUiToSecondaryLayer(this, "LevelBrowserLayer");
+        attachQuickUiToContainer(this, "LevelBrowserLayer");
+        attachLevelPickerBarIfNeeded(this);
+        return true;
+    }
+};
+
+class $modify(QuickUiEditLevelLayer, EditLevelLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("EditLevelLayer::init", -100); }
+    bool init(GJGameLevel* level) {
+        if (!EditLevelLayer::init(level)) return false;
+        attachQuickUiToContainer(this, "EditLevelLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiLevelInfoLayer, LevelInfoLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("LevelInfoLayer::init", -100); }
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) return false;
+        attachQuickUiToContainer(this, "LevelInfoLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiLeaderboardsLayer, LeaderboardsLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("LeaderboardsLayer::init", -100); }
+    bool init(LeaderboardType type, LeaderboardStat stat) {
+        if (!LeaderboardsLayer::init(type, stat)) return false;
+        attachQuickUiToContainer(this, "LeaderboardsLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiSecretRewardsLayer, SecretRewardsLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("SecretRewardsLayer::init", -100); }
+    bool init(bool fromShop) {
+        if (!SecretRewardsLayer::init(fromShop)) return false;
+        attachQuickUiToContainer(this, "SecretRewardsLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiSecretLayer, SecretLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("SecretLayer::init", -100); }
+    bool init() {
+        if (!SecretLayer::init()) return false;
+        attachQuickUiToContainer(this, "SecretLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiSecretLayer2, SecretLayer2) {
+    static void onModify(auto& self) { (void)self.setHookPriority("SecretLayer2::init", -100); }
+    bool init() {
+        if (!SecretLayer2::init()) return false;
+        attachQuickUiToContainer(this, "SecretLayer2");
+        return true;
+    }
+};
+
+class $modify(QuickUiSecretLayer4, SecretLayer4) {
+    static void onModify(auto& self) { (void)self.setHookPriority("SecretLayer4::init", -100); }
+    bool init() {
+        if (!SecretLayer4::init()) return false;
+        attachQuickUiToContainer(this, "SecretLayer4");
+        return true;
+    }
+};
+
+class $modify(QuickUiSecretLayer5, SecretLayer5) {
+    static void onModify(auto& self) { (void)self.setHookPriority("SecretLayer5::init", -100); }
+    bool init() {
+        if (!SecretLayer5::init()) return false;
+        attachQuickUiToContainer(this, "SecretLayer5");
+        return true;
+    }
+};
+
+class $modify(QuickUiGauntletSelectLayer, GauntletSelectLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("GauntletSelectLayer::init", -100); }
+    bool init(int unused) {
+        if (!GauntletSelectLayer::init(unused)) return false;
+        attachQuickUiToContainer(this, "GauntletSelectLayer");
+        return true;
+    }
+};
+
+class $modify(QuickUiShopLayer, GJShopLayer) {
+    static void onModify(auto& self) { (void)self.setHookPriority("GJShopLayer::init", -100); }
+    bool init(ShopType type) {
+        if (!GJShopLayer::init(type)) return false;
+        attachQuickUiToContainer(this, "GJShopLayer");
+        return true;
+    }
+};
+
+// ============================================================================
+// Popup (FLAlertLayer) Hooks: Profile, Quests, Daily Chests, Daily/Weekly
+// ============================================================================
+
+class $modify(QuickUiProfilePage, ProfilePage) {
+    static void onModify(auto& self) { (void)self.setHookPriority("ProfilePage::init", -100); }
+    bool init(int accountID, bool ownProfile) {
+        if (!ProfilePage::init(accountID, ownProfile)) return false;
+        if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "ProfilePage", true);
+        return true;
+    }
+};
+
+class $modify(QuickUiChallengesPage, ChallengesPage) {
+    static void onModify(auto& self) { (void)self.setHookPriority("ChallengesPage::init", -100); }
+    bool init() {
+        if (!ChallengesPage::init()) return false;
+        if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "ChallengesPage", true);
+        return true;
+    }
+};
+
+class $modify(QuickUiRewardsPage, RewardsPage) {
+    static void onModify(auto& self) { (void)self.setHookPriority("RewardsPage::init", -100); }
+    bool init() {
+        if (!RewardsPage::init()) return false;
+        if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "RewardsPage", true);
+        return true;
+    }
+};
+
+class $modify(QuickUiDailyLevelPage, DailyLevelPage) {
+    static void onModify(auto& self) { (void)self.setHookPriority("DailyLevelPage::init", -100); }
+    bool init(GJTimedLevelType type) {
+        if (!DailyLevelPage::init(type)) return false;
+        if (m_mainLayer) attachQuickUiToContainer(m_mainLayer, "DailyLevelPage", true);
         return true;
     }
 };

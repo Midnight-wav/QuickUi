@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v1.0.0",
+	"version": "v2.0.0",
 	"developer": "QuickUi",
-	"description": "Quickly customize any Geometry Dash UI element and background with color tints or custom images right inside the game!",
+	"description": "In-game Geometry Dash UI & Menu Studio: tint or replace any UI/background/loading screen, live-resize icons, and add custom buttons, menus, text, images, and level lists anywhere!",
 	"tags": [
 		"customization",
 		"interface",

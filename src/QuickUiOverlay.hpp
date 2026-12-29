@@ -3,6 +3,7 @@
 #include "UiOverrideManager.hpp"
 #include <Geode/Geode.hpp>
 #include <Geode/utils/function.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,7 +12,7 @@ namespace quickui {
 class QuickUiOverlay : public cocos2d::CCLayer {
 public:
     static QuickUiOverlay* create(
-        cocos2d::CCLayer* targetLayer,
+        cocos2d::CCNode* targetContainer,
         std::string layerName,
         geode::Function<void()> onExitEditMode = nullptr
     );
@@ -20,7 +21,7 @@ public:
 
 protected:
     bool init(
-        cocos2d::CCLayer* targetLayer,
+        cocos2d::CCNode* targetContainer,
         std::string layerName,
         geode::Function<void()> onExitEditMode
     );
@@ -29,11 +30,13 @@ protected:
     void rebuildMarkers();
 
     void onEditTarget(size_t index);
+    void onAddElement(cocos2d::CCObject*);
     void onEditBackground(cocos2d::CCObject*);
+    void onEditLoadingScreen(cocos2d::CCObject*);
     void onResetAll(cocos2d::CCObject*);
     void onDone(cocos2d::CCObject*);
 
-    cocos2d::CCLayer* m_targetLayer = nullptr;
+    cocos2d::CCNode* m_targetContainer = nullptr;
     std::string m_layerName;
     geode::Function<void()> m_onExitEditMode;
 
