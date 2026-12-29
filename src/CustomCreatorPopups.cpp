@@ -1,6 +1,7 @@
 #include "CustomCreatorPopups.hpp"
 #include "CustomMenuLayer.hpp"
 #include "GlobalStudioManager.hpp"
+#include "ScriptPopups.hpp"
 #include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -1502,10 +1503,28 @@ bool CustomElementActionsPopup::init(
     });
     colMenu->addChild(editBtn);
 
-    // 3. Bottom row: Tint + Delete
+    // 3. Bottom row: Code + Tint + Delete
     auto row2 = CCMenu::create();
-    row2->setContentSize({ 260.f, 34.f });
-    row2->setLayout(RowLayout::create()->setGap(12.f));
+    row2->setContentSize({ 310.f, 34.f });
+    row2->setLayout(RowLayout::create()->setGap(10.f)->setAutoScale(true));
+
+    auto codeSpr = ButtonSprite::create("Code", "goldFont.fnt", "GJ_button_03.png", 0.72f);
+    codeSpr->setScale(0.72f);
+    auto codeBtn = CCMenuItemExt::createSpriteExtra(codeSpr, [this, typeLabel](CCMenuItemSpriteExtra*) {
+        EditableTarget target;
+        target.key = fmt::format("custom::{}::{}", m_hostLayerName, m_elementId);
+        target.displayName = typeLabel;
+        target.container = m_hostContainer;
+        target.hostLayerName = m_hostLayerName;
+        target.isCustomElement = true;
+        target.customElementId = m_elementId;
+        auto cb = std::move(m_onChanged);
+        this->onClose(nullptr);
+        if (auto p = CodePropertiesPopup::create(std::move(target), std::move(cb))) {
+            p->show();
+        }
+    });
+    row2->addChild(codeBtn);
 
     auto tintSpr = ButtonSprite::create("Color Tint", "goldFont.fnt", "GJ_button_05.png", 0.74f);
     tintSpr->setScale(0.72f);

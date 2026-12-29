@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v3.3.1",
+	"version": "v4.0.0",
 	"developer": "QuickUi",
-	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: add custom levels to Main RobTop Levels, hide official main levels, edit ANY text/level/coin/face, upload custom fonts & MP3/Jukebox music, and sync across devices!",
+	"description": "Ultimate in-game Geometry Dash UI, Main Levels, Visual Code & Scratch Block Scripting, and Texture Pack Studio: add custom main levels with auto-play, real Demon ratings, If/Then Move/Rotate/Size trigger animations + Scratch-style code blocks, custom fonts & music, and cross-device sync!",
 	"tags": [
 		"customization",
 		"interface",

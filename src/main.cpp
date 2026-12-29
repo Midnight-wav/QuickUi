@@ -2,6 +2,7 @@
 #include "GlobalStudioManager.hpp"
 #include "GlobalStudioPopups.hpp"
 #include "QuickUiOverlay.hpp"
+#include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
 
 #include <Geode/Geode.hpp>
@@ -16,6 +17,7 @@
 #include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/modify/BoomScrollLayer.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
+#include <Geode/modify/CCMenuItem.hpp>
 #include <Geode/modify/CCSpriteFrameCache.hpp>
 #include <Geode/modify/ChallengesPage.hpp>
 #include <Geode/modify/CreatorLayer.hpp>
@@ -89,14 +91,21 @@ void toggleEditModeOnContainer(
     if (auto existing = container->getChildByID(OVERLAY_ID)) {
         existing->removeFromParent();
         setToggleButtonVisual(toggleBtn, false, btnSize);
+        ScriptManager::get().resumeLayer(container, layerName);
         return;
     }
 
+    ScriptManager::get().pauseAndResetLayer(container);
+
+    Ref<CCNode> safeContainer = container;
     auto overlay = QuickUiOverlay::create(
         container,
         layerName,
-        [toggleBtn, btnSize]() {
+        [safeContainer, layerName, toggleBtn, btnSize]() {
             setToggleButtonVisual(toggleBtn, false, btnSize);
+            if (safeContainer && safeContainer->getParent()) {
+                ScriptManager::get().resumeLayer(safeContainer, layerName);
+            }
         }
     );
     if (overlay) {
@@ -290,6 +299,9 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
             }
             UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
             CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
+            if (!safeLayer->getChildByID(OVERLAY_ID)) {
+                ScriptManager::get().attachRunnerToLayer(safeLayer, "MenuLayer");
+            }
         }
     });
 
@@ -315,6 +327,9 @@ void attachQuickUiToContainer(CCNode* container, std::string const& layerName, b
         if (safeContainer && safeContainer->getParent()) {
             UiOverrideManager::get().applyAllForLayer(safeContainer, layerName);
             CustomContentManager::get().renderElementsForLayer(safeContainer, layerName);
+            if (!safeContainer->getChildByID(OVERLAY_ID)) {
+                ScriptManager::get().attachRunnerToLayer(safeContainer, layerName);
+            }
         }
     });
 
@@ -1359,5 +1374,12 @@ class $modify(QuickUiPlayerObject, PlayerObject) {
     void toggleSwingMode(bool enable, bool noEffects) {
         PlayerObject::toggleSwingMode(enable, noEffects);
         applyCustomIcon();
+    }
+};
+
+class $modify(QuickUiScriptMenuItem, CCMenuItem) {
+    void activate() {
+        ScriptManager::get().notifyNodeClicked(this);
+        CCMenuItem::activate();
     }
 };

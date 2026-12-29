@@ -4,7 +4,7 @@
 
 Customize nearly every screen in Geometry Dash right inside the game—add online or local levels straight into the **Main RobTop Levels** carousel (with instant auto-play and live progress syncing), switch official & custom Demons to their **real Demon tier ratings**, edit any logo/text/star count/percentage, build completely custom menus with interactive **Level Lists**, replace difficulty faces & sprites globally, upload custom `.ttf`/`.otf` fonts and `.mp3`/Jukebox music, and save or sync your entire setup across devices.
 
-> **Latest Release:** [`v3.3.1`](https://github.com/Midnight-wav/QuickUi/releases/tag/v3.3.1) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
+> **Latest Release:** [`v4.0.0`](https://github.com/Midnight-wav/QuickUi/releases/tag/v4.0.0) · **Direct Download:** [`quickui.quickui.geode`](https://github.com/Midnight-wav/QuickUi/raw/main/dist/quickui.quickui.geode) (Windows, Android 64-bit, Android 32-bit)
 
 ## Screenshots
 
@@ -29,6 +29,18 @@ Customize nearly every screen in Geometry Dash right inside the game—add onlin
 | Replace backgrounds, every button icon, the bottom menu row, ground colors, and logos with any image. | Customize every button, background, and color across the Creator Hub and other GD menus. |
 
 ## Key Features
+
+### Visual Code & Scratch Block Scripting Studio (`v4.0.0`)
+- **`Code` Button on Any Button / Element:** Open **Properties** on any Geometry Dash button, label, sprite, or custom element to add animated special effects!
+- **Simple Mode (`Properties`):** Tap **`+ Add`** to create `If:` → `Then:` rules:
+  - **`If:` Dropdown:** `Menu Opened`, `Start Up Game` (on the Home Screen), `Always (Loop)`, `Button Clicked`, or `When I Receive...` (cross-element broadcasts!).
+  - **`Then:` Dropdown:** **`Move`** (X/Y sliders + Seconds/Milliseconds + all 18 GD Editor easings + Bounce Back), **`Rotate`** (Degrees + Times 360 + Sec/Ms + GD easings), or **`Size`** (Scale X/Y + Lock XY + Sec/Ms + GD easings)—styled just like the GD Editor without Object ID clutter.
+- **Advanced Mode (`Scratch Code Studio`):** Tap **`Advanced`** for a color-coded **Scratch-style visual block programming environment**:
+  - **Events:** `when green flag clicked`, `when start up game`, `when this sprite clicked`, `when I receive [msg]`, `broadcast [msg]`
+  - **Control:** `wait (sec/ms)`, `repeat (N)`, `forever`, `if <> then`, `else`, `end`
+  - **Motion / Move:** `change x by ()`, `change y by ()`, `go to x: () y: ()`, `move x/y timed`, `glide to x/y`, `turn CW ()`, `set rotation ()`, and the custom **`set easing to [...]`** block right under Motion/Move!
+  - **Looks & Variables:** `set size`, `change size`, `set opacity`, `show`, `hide`, `set [var] to ()`, `change [var] by ()`
+  - Includes **`Run / Test`** live preview, **`Continue`**, **`Exit`**, and full Save Profile / `.quickuipack` / cloud sync support!
 
 ### Main RobTop Levels Studio (`v3.2.0 – v3.3.1`)
 - **Add Custom Levels to Main Levels (`+ Create New` Slot):** Pick any online or local GD level via the Online/Search checkmark picker or 1-tap from your Saved/My Levels. Each added level syncs its **name, difficulty face, stars, coins, Normal %, Practice %, and background color**, and a fresh blank **`Create New`** slot automatically appears right after it so you can add as many as you want.

@@ -33,6 +33,7 @@ protected:
     void onPickCustomImage(cocos2d::CCObject*);
     void onTransform(cocos2d::CCObject*);
     void onEditText(cocos2d::CCObject*);
+    void onOpenCode(cocos2d::CCObject*);
     void onToggleHidden(cocos2d::CCObject*);
     void onReset(cocos2d::CCObject*);
 

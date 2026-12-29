@@ -1,6 +1,7 @@
 #include "CustomMenuLayer.hpp"
 #include "CustomContentManager.hpp"
 #include "QuickUiOverlay.hpp"
+#include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
 
 #include <Geode/binding/GameManager.hpp>
@@ -82,6 +83,11 @@ bool CustomMenuLayer::init(std::string menuId, bool startInEditMode) {
     // Render all custom elements (buttons, text, images, level lists) placed on this custom menu
     CustomContentManager::get().renderElementsForLayer(this, layerKey);
 
+    // Run any saved Code / Scratch scripts attached to this custom menu
+    if (!startInEditMode) {
+        ScriptManager::get().attachRunnerToLayer(this, layerKey);
+    }
+
     // QuickUi Paintbrush toggle button in bottom-left corner
     auto toggleMenu = CCMenu::create();
     toggleMenu->setID("quickui.quickui/corner-menu");
@@ -104,6 +110,7 @@ bool CustomMenuLayer::init(std::string menuId, bool startInEditMode) {
                         "paintbrush.png"_spr, 0.86f, CircleBaseColor::Green, CircleBaseSize::Small
                     ));
                 }
+                ScriptManager::get().resumeLayer(this, getLayerKey());
             } else {
                 this->openEditMode();
             }
@@ -135,6 +142,8 @@ bool CustomMenuLayer::init(std::string menuId, bool startInEditMode) {
 void CustomMenuLayer::openEditMode() {
     if (this->getChildByID(CUSTOM_MENU_OVERLAY_ID)) return;
 
+    ScriptManager::get().pauseAndResetLayer(this);
+
     auto overlay = QuickUiOverlay::create(
         this,
         getLayerKey(),
@@ -144,6 +153,7 @@ void CustomMenuLayer::openEditMode() {
                     "paintbrush.png"_spr, 0.86f, CircleBaseColor::Green, CircleBaseSize::Small
                 ));
             }
+            ScriptManager::get().resumeLayer(this, getLayerKey());
         }
     );
     if (overlay) {

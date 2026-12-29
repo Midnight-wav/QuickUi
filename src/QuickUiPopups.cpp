@@ -2,6 +2,8 @@
 #include "CustomContentManager.hpp"
 #include "CustomCreatorPopups.hpp"
 #include "GlobalStudioManager.hpp"
+#include "ScriptManager.hpp"
+#include "ScriptPopups.hpp"
 #include "ScrollHelpers.hpp"
 
 #include <Geode/binding/ButtonSprite.hpp>
@@ -233,6 +235,18 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
         auto txtBtn = CCMenuItemSpriteExtra::create(txtSpr, this, menu_selector(ChangeUiPopup::onEditText));
         actionMenu->addChild(txtBtn);
 
+        bool hasCode = ScriptManager::get().hasScript(m_target.key);
+        auto codeSpr = ButtonSprite::create(
+            hasCode ? "Code *" : "Code",
+            "goldFont.fnt",
+            "GJ_button_03.png",
+            0.72f
+        );
+        codeSpr->setScale(0.68f);
+        auto codeBtn = CCMenuItemSpriteExtra::create(codeSpr, this, menu_selector(ChangeUiPopup::onOpenCode));
+        codeBtn->setID("code-btn"_spr);
+        actionMenu->addChild(codeBtn);
+
         bool isHidden = ovOpt && ovOpt->hidden;
         auto hideSpr = ButtonSprite::create(
             isHidden ? "Show" : "Hide",
@@ -291,6 +305,15 @@ void ChangeUiPopup::onEditText(CCObject*) {
     auto cb = std::move(m_onChanged);
     this->onClose(nullptr);
     if (auto popup = EditLabelTextPopup::create(std::move(target), std::move(cb))) {
+        popup->show();
+    }
+}
+
+void ChangeUiPopup::onOpenCode(CCObject*) {
+    auto target = m_target;
+    auto cb = std::move(m_onChanged);
+    this->onClose(nullptr);
+    if (auto popup = CodePropertiesPopup::create(std::move(target), std::move(cb))) {
         popup->show();
     }
 }

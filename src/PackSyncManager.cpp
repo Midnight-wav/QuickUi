@@ -1,6 +1,7 @@
 #include "PackSyncManager.hpp"
 #include "CustomContentManager.hpp"
 #include "GlobalStudioManager.hpp"
+#include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
 
 #include <Geode/binding/GameManager.hpp>
@@ -78,10 +79,11 @@ void clearAssetDir(asp::fs::Path const& dir) {
 
 matjson::Value buildCompactConfigSnapshot() {
     matjson::Value snap = matjson::Value::object();
-    snap["version"] = 3;
+    snap["version"] = 4;
     snap["overrides"] = UiOverrideManager::get().toJson();
     snap["customContent"] = CustomContentManager::get().toJson();
     snap["globalStudio"] = GlobalStudioManager::get().toJson();
+    snap["scripts"] = ScriptManager::get().toJson();
     return snap;
 }
 
@@ -99,6 +101,10 @@ void applyCompactConfigSnapshot(matjson::Value const& snap) {
         GlobalStudioManager::get().fromJson(snap["globalStudio"]);
         GlobalStudioManager::get().save();
         GlobalStudioManager::get().clearSpriteFrameCache();
+    }
+    if (snap.contains("scripts") && snap["scripts"].isObject()) {
+        ScriptManager::get().fromJson(snap["scripts"]);
+        ScriptManager::get().save();
     }
 }
 
@@ -136,6 +142,7 @@ void PackSyncManager::reloadAllManagers() {
     CustomContentManager::get().reloadFromDisk();
     GlobalStudioManager::get().reloadFromDisk();
     GlobalStudioManager::get().clearSpriteFrameCache();
+    ScriptManager::get().reloadFromDisk();
 }
 
 std::vector<ProfileInfo> PackSyncManager::listProfiles() const {
@@ -216,6 +223,7 @@ void PackSyncManager::resetAllToVanilla() {
     UiOverrideManager::get().resetAll();
     CustomContentManager::get().resetAll();
     GlobalStudioManager::get().resetAll();
+    ScriptManager::get().resetAll();
 }
 
 Result<> PackSyncManager::exportPackToPath(asp::fs::Path const& destPath, std::string const& packName) {
@@ -223,6 +231,7 @@ Result<> PackSyncManager::exportPackToPath(asp::fs::Path const& destPath, std::s
     UiOverrideManager::get().save();
     CustomContentManager::get().save();
     GlobalStudioManager::get().save();
+    ScriptManager::get().save();
 
     // Remove existing file so Zip::create writes cleanly
     std::error_code ec;
@@ -238,13 +247,14 @@ Result<> PackSyncManager::exportPackToPath(asp::fs::Path const& destPath, std::s
     matjson::Value manifest = matjson::Value::object();
     manifest["profileName"] = packName;
     manifest["savedAt"] = makeTimestampString();
-    manifest["modVersion"] = "3.0.0";
+    manifest["modVersion"] = "4.0.0";
     (void)zip.add("quickui_manifest.json", manifest.dump(2));
 
     // Config JSONs
     (void)zip.add("overrides.json", UiOverrideManager::get().toJson().dump(2));
     (void)zip.add("custom_content.json", CustomContentManager::get().toJson().dump(2));
     (void)zip.add("global_config.json", GlobalStudioManager::get().toJson().dump(2));
+    (void)zip.add("script_config.json", ScriptManager::get().toJson().dump(2));
 
     // All binary asset directories (images, global sprites, custom fonts, custom audio, level assets)
     auto saveDir = Mod::get()->getSaveDir();
