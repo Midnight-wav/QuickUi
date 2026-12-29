@@ -11,6 +11,7 @@
 #include <Geode/binding/GJGarageLayer.hpp>
 #include <Geode/binding/GJSearchObject.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/GameManager.hpp>
 #include <Geode/binding/GauntletSelectLayer.hpp>
 #include <Geode/binding/LeaderboardsLayer.hpp>
 #include <Geode/binding/LevelBrowserLayer.hpp>
@@ -93,8 +94,10 @@ ButtonActionType stringToActionType(std::string const& s) {
 
 CCSprite* createSafeGdSprite(std::string const& name) {
     if (name.empty()) return nullptr;
-    if (auto spr = CCSprite::createWithSpriteFrameName(name.c_str())) {
-        return spr;
+    if (CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(name.c_str())) {
+        if (auto spr = CCSprite::createWithSpriteFrameName(name.c_str())) {
+            return spr;
+        }
     }
     if (auto spr = CCSprite::create(name.c_str())) {
         return spr;
@@ -155,6 +158,7 @@ CCNode* buildLevelListNode(CustomElement const& elem, bool interactive) {
     }
 
     auto scroll = ScrollLayer::create({ listW - 6.f, listH - 6.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 15.f, 15.f });
     root->addChild(scroll, 3);
 
@@ -616,10 +620,16 @@ void CustomContentManager::navigateToAction(ButtonActionType type, std::string c
             Notification::create("Custom menu no longer exists!", NotificationIcon::Warning)->show();
             return;
         }
+        GameManager::sharedState()->fadeInMenuMusic();
         if (auto scene = CustomMenuLayer::scene(target)) {
             director->pushScene(CCTransitionFade::create(0.35f, scene));
         }
         return;
+    }
+
+    // Restore normal GD menu music when leaving special-music menus (Vaults, Treasure Room, Shops)
+    if (target != "SecretRewardsLayer" && target != "SecretLayer" && target != "SecretLayer2") {
+        GameManager::sharedState()->fadeInMenuMusic();
     }
 
     // Built-in GD menus & popups
@@ -664,6 +674,7 @@ void CustomContentManager::navigateToAction(ButtonActionType type, std::string c
 
 void CustomContentManager::navigateToHostLayer(std::string const& hostLayerName) {
     if (auto customId = customMenuIdFromLayerName(hostLayerName)) {
+        GameManager::sharedState()->fadeInMenuMusic();
         if (auto scene = CustomMenuLayer::scene(*customId)) {
             CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, scene));
             return;
@@ -711,14 +722,12 @@ void CustomContentManager::openSavedLevel(SavedLevelEntry const& entry) {
     }
 
     if (entry.levelID > 0) {
-        // Check cached saved/online levels first for instant launch
         if (auto glm = GameLevelManager::sharedState()) {
             if (auto saved = glm->getSavedLevel(entry.levelID)) {
                 director->pushScene(CCTransitionFade::create(0.35f, LevelInfoLayer::scene(saved, false)));
                 return;
             }
         }
-        // Fallback: open LevelBrowserLayer searching directly by exact level ID (reliable across restarts!)
         auto searchObj = GJSearchObject::create(SearchType::Search, std::to_string(entry.levelID));
         director->pushScene(CCTransitionFade::create(0.35f, LevelBrowserLayer::scene(searchObj)));
     }
@@ -742,6 +751,9 @@ void CustomContentManager::startLevelPicking(
         NotificationIcon::Info,
         3.5f
     )->show();
+
+    // Switch music cleanly back to menu music if coming from Treasure Room / Vault / Shop!
+    GameManager::sharedState()->fadeInMenuMusic();
 
     // Teleport straight to the Online / Creator hub (3rd button on Home Screen!)
     CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, CreatorLayer::scene()));
@@ -806,10 +818,10 @@ void CustomContentManager::finishLevelPickingAndReturn() {
     m_levelPicker.active = false;
     m_levelPicker.pendingLevels.clear();
 
-    // Auto-reopen Edit Mode when landing back on the host menu!
     m_pendingReopenEditLayer = hostLayer;
 
     Notification::create("Saved custom level list!", NotificationIcon::Success)->show();
+    GameManager::sharedState()->fadeInMenuMusic();
     navigateToHostLayer(hostLayer);
 }
 
@@ -819,6 +831,7 @@ void CustomContentManager::cancelLevelPicking() {
     m_levelPicker.active = false;
     m_levelPicker.pendingLevels.clear();
     m_pendingReopenEditLayer = hostLayer;
+    GameManager::sharedState()->fadeInMenuMusic();
     navigateToHostLayer(hostLayer);
 }
 
@@ -839,8 +852,9 @@ std::vector<PresetOption> const& CustomContentManager::getGdButtonPresets() {
         { "GJ_creatorBtn_001.png", "Creator" },
         { "GJ_createBtn_001.png", "Create" },
         { "GJ_savedBtn_001.png", "Saved" },
-        { "GJ_scoresBtn_001.png", "Scores" },
-        { "GJ_questsBtn_001.png", "Quests" },
+        { "GJ_highscoreBtn_001.png", "Scores" },
+        { "GJ_challengeBtn_001.png", "Quests" },
+        { "GJ_questBtn_001.png", "Quests" },
         { "GJ_dailyBtn_001.png", "Daily" },
         { "GJ_weeklyBtn_001.png", "Weekly" },
         { "GJ_eventBtn_001.png", "Event" },
@@ -858,6 +872,11 @@ std::vector<PresetOption> const& CustomContentManager::getGdButtonPresets() {
         { "GJ_likeBtn_001.png", "Like" },
         { "GJ_infoIcon_001.png", "Info" },
         { "GJ_starsIcon_001.png", "Star" },
+        { "GJ_plusBtn_001.png", "Plus" },
+        { "GJ_chatBtn_001.png", "Chat" },
+        { "GJ_friendsBtn_001.png", "Friends" },
+        { "GJ_mailBtn_001.png", "Mail" },
+        { "GJ_updateBtn_001.png", "Refresh" },
     };
     return presets;
 }

@@ -3,6 +3,7 @@
 #include "QuickUiOverlay.hpp"
 #include "UiOverrideManager.hpp"
 
+#include <Geode/binding/GameManager.hpp>
 #include <Geode/binding/MenuLayer.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
 
@@ -40,6 +41,7 @@ std::string CustomMenuLayer::getLayerKey() const {
 bool CustomMenuLayer::init(std::string menuId, bool startInEditMode) {
     if (!CCLayer::init()) return false;
 
+    GameManager::sharedState()->fadeInMenuMusic();
     m_menuId = std::move(menuId);
     this->setKeypadEnabled(true);
 

@@ -345,14 +345,22 @@ void CreateButtonPopup::rebuildVisualPicker() {
 
     if (m_elem.buttonVisual == ButtonVisualMode::GdSprite) {
         auto scroll = ScrollLayer::create({ 198.f, 138.f });
+        scroll->setAnchorPoint({ 0.f, 0.f });
         scroll->setPosition({ 5.f, 5.f });
         m_visualArea->addChild(scroll);
 
-        auto const& presets = CustomContentManager::getGdButtonPresets();
+        auto cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+        std::vector<PresetOption> validPresets;
+        for (auto const& p : CustomContentManager::getGdButtonPresets()) {
+            if (cache && cache->spriteFrameByName(p.id.c_str()) != nullptr) {
+                validPresets.push_back(p);
+            }
+        }
+
         int cols = 4;
         float cellW = 48.f;
         float cellH = 46.f;
-        int rows = static_cast<int>((presets.size() + cols - 1) / cols);
+        int rows = static_cast<int>((validPresets.size() + cols - 1) / cols);
         float totalH = std::max(138.f, static_cast<float>(rows) * cellH + 6.f);
         scroll->m_contentLayer->setContentSize({ 198.f, totalH });
 
@@ -361,17 +369,17 @@ void CreateButtonPopup::rebuildVisualPicker() {
         menu->setContentSize({ 198.f, totalH });
         scroll->m_contentLayer->addChild(menu);
 
-        for (size_t i = 0; i < presets.size(); ++i) {
+        for (size_t i = 0; i < validPresets.size(); ++i) {
             int r = static_cast<int>(i) / cols;
             int c = static_cast<int>(i) % cols;
             float x = 27.f + static_cast<float>(c) * cellW;
             float y = totalH - (static_cast<float>(r) + 0.5f) * cellH - 3.f;
 
-            auto spr = CCSprite::createWithSpriteFrameName(presets[i].id.c_str());
-            if (!spr) spr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
+            auto spr = CCSprite::createWithSpriteFrameName(validPresets[i].id.c_str());
+            if (!spr) continue;
             limitNodeSize(spr, { 36.f, 36.f }, 1.f, 0.1f);
 
-            std::string sprId = presets[i].id;
+            std::string sprId = validPresets[i].id;
             auto item = CCMenuItemExt::createSpriteExtra(spr, [this, sprId](CCMenuItemSpriteExtra*) {
                 m_elem.gdSpriteName = sprId;
                 this->updatePreview();
@@ -453,6 +461,7 @@ void CreateButtonPopup::rebuildActionPicker() {
     m_actionArea->removeAllChildren();
 
     auto scroll = ScrollLayer::create({ 204.f, 138.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 5.f, 5.f });
     m_actionArea->addChild(scroll);
 
@@ -788,6 +797,7 @@ bool CreateTextPopup::init(
     m_mainLayer->addChild(fntBox, 1);
 
     auto scroll = ScrollLayer::create({ 166.f, 150.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 259.f, 67.f });
     m_mainLayer->addChild(scroll, 3);
 
@@ -1163,6 +1173,7 @@ void CreateLevelListPopup::rebuildLevelsPreview() {
     }
 
     auto scroll = ScrollLayer::create({ 368.f, 112.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 5.f, 5.f });
     m_listArea->addChild(scroll);
 
@@ -1303,6 +1314,7 @@ void CustomMenusPopup::rebuildMenuList() {
     }
 
     auto scroll = ScrollLayer::create({ 356.f, 142.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 5.f, 5.f });
     m_listHolder->addChild(scroll);
 

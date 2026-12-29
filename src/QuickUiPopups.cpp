@@ -1126,6 +1126,7 @@ bool EditLabelTextPopup::init(EditableTarget target, OnUiChangedCallback onChang
     m_mainLayer->addChild(fontBox, 1);
 
     auto scroll = ScrollLayer::create({ 156.f, 142.f });
+    scroll->setAnchorPoint({ 0.f, 0.f });
     scroll->setPosition({ 254.f, 67.f });
     m_mainLayer->addChild(scroll, 3);
 
