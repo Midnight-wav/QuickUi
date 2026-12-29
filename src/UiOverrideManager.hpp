@@ -112,6 +112,14 @@ public:
 
     void enforceMenuGameBackground(cocos2d::CCLayer* menuGameLayer);
     void applyLoadingLayerOverrides(cocos2d::CCLayer* loadingLayer);
+    void cleanupRecycledLevelPage(LevelPage* page);
+    void applyOverridesForLevelPage(LevelPage* page, cocos2d::CCNode* container = nullptr);
+
+    static std::vector<EditableTarget> discoverLevelPageTargets(
+        LevelPage* page,
+        cocos2d::CCNode* container,
+        std::string const& layerName
+    );
 
     static std::vector<EditableTarget> discoverEditableTargets(
         cocos2d::CCNode* container,

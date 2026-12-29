@@ -784,6 +784,24 @@ void CustomContentManager::startLevelPicking(
     CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, CreatorLayer::scene()));
 }
 
+void CustomContentManager::startMainLevelPicking() {
+    m_levelPicker.active = true;
+    m_levelPicker.forMainLevels = true;
+    m_levelPicker.hostLayerName = "LevelSelectLayer";
+    m_levelPicker.elementId.clear();
+    m_levelPicker.listTitle = "Main Levels";
+    m_levelPicker.pendingLevels.clear();
+    m_levelPicker.isNewElement = true;
+
+    Notification::create(
+        "Check off any GD level(s) to add to Main Levels, then press Continue!",
+        NotificationIcon::Info
+    )->show();
+
+    GameManager::sharedState()->fadeInMenuMusic();
+    CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, CreatorLayer::scene()));
+}
+
 bool CustomContentManager::isLevelPicked(GJGameLevel* level) const {
     if (!level || !m_levelPicker.active) return false;
     bool local = (level->m_levelType == GJLevelType::Editor || level->m_levelID.value() <= 0);
@@ -806,6 +824,10 @@ void CustomContentManager::togglePickedLevel(GJGameLevel* level) {
     entry.name = std::string(level->m_levelName);
     entry.creator = std::string(level->m_creatorName);
     entry.stars = level->m_stars.value();
+    entry.difficulty = GlobalStudioManager::extractDifficultyCode(level);
+    entry.coins = std::clamp(level->m_coins, 0, 3);
+    entry.normalPercent = std::clamp(level->m_normalPercent.value(), 0, 100);
+    entry.practicePercent = std::clamp(level->m_practicePercent, 0, 100);
 
     std::string key = entry.uniqueKey();
     auto it = std::find_if(
@@ -824,6 +846,49 @@ void CustomContentManager::togglePickedLevel(GJGameLevel* level) {
 void CustomContentManager::finishLevelPickingAndReturn() {
     if (!m_levelPicker.active) return;
 
+    if (m_levelPicker.forMainLevels) {
+        int addedCount = 0;
+        for (auto const& se : m_levelPicker.pendingLevels) {
+            CustomMainLevelEntry cml;
+            cml.levelID = se.levelID;
+            cml.name = se.name.empty() ? fmt::format("Level #{}", se.levelID) : se.name;
+            cml.creator = se.creator;
+            cml.difficulty = se.difficulty;
+            cml.stars = se.stars;
+            cml.coins = se.coins;
+            cml.normalPercent = se.normalPercent;
+            cml.practicePercent = se.practicePercent;
+            cml.isLocal = se.isLocal;
+            cml.bgColor = GlobalStudioManager::defaultColorForDifficulty(se.difficulty);
+            GlobalStudioManager::get().addCustomMainLevel(std::move(cml));
+            ++addedCount;
+        }
+
+        // Compute the page index of the newly added level!
+        int officialVisible = 0;
+        for (int id = 1; id <= 22; ++id) {
+            if (!GlobalStudioManager::get().isMainLevelHidden(id)) ++officialVisible;
+        }
+        int totalCustom = static_cast<int>(GlobalStudioManager::get().getCustomMainLevels().size());
+        if (totalCustom > 0) {
+            GlobalStudioManager::get().setPendingMainLevelPage(officialVisible + totalCustom - 1);
+        }
+
+        m_levelPicker.active = false;
+        m_levelPicker.forMainLevels = false;
+        m_levelPicker.pendingLevels.clear();
+
+        if (addedCount > 0) {
+            Notification::create(
+                fmt::format("Added {} level(s) to Main Levels!", addedCount),
+                NotificationIcon::Success
+            )->show();
+        }
+        GameManager::sharedState()->fadeInMenuMusic();
+        CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, LevelSelectLayer::scene(0)));
+        return;
+    }
+
     std::string hostLayer = m_levelPicker.hostLayerName;
     auto existingOpt = getElement(hostLayer, m_levelPicker.elementId);
 
@@ -841,6 +906,7 @@ void CustomContentManager::finishLevelPickingAndReturn() {
     upsertElement(hostLayer, std::move(elem));
 
     m_levelPicker.active = false;
+    m_levelPicker.forMainLevels = false;
     m_levelPicker.pendingLevels.clear();
 
     m_pendingReopenEditLayer = hostLayer;
@@ -852,12 +918,20 @@ void CustomContentManager::finishLevelPickingAndReturn() {
 
 void CustomContentManager::cancelLevelPicking() {
     if (!m_levelPicker.active) return;
+    bool wasMain = m_levelPicker.forMainLevels;
     std::string hostLayer = m_levelPicker.hostLayerName;
     m_levelPicker.active = false;
+    m_levelPicker.forMainLevels = false;
     m_levelPicker.pendingLevels.clear();
-    m_pendingReopenEditLayer = hostLayer;
+    if (!wasMain) {
+        m_pendingReopenEditLayer = hostLayer;
+    }
     GameManager::sharedState()->fadeInMenuMusic();
-    navigateToHostLayer(hostLayer);
+    if (wasMain) {
+        CCDirector::get()->replaceScene(CCTransitionFade::create(0.35f, LevelSelectLayer::scene(0)));
+    } else {
+        navigateToHostLayer(hostLayer);
+    }
 }
 
 std::string CustomContentManager::consumePendingReopenEditLayer() {

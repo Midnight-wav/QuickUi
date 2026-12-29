@@ -7,7 +7,11 @@
 #include <Geode/binding/CCMenuItemToggler.hpp>
 #include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/binding/FLAlertLayer.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameManager.hpp>
+#include <Geode/binding/LevelSelectLayer.hpp>
+#include <Geode/binding/LocalLevelManager.hpp>
 #include <Geode/ui/ColorPickPopup.hpp>
 #include <Geode/ui/NineSlice.hpp>
 #include <Geode/ui/Notification.hpp>
@@ -1502,7 +1506,7 @@ void GlobalStudioPopup::buildAudioTab() {
 }
 
 // ----------------------------------------------------------------------------
-// Tab 3: Level Studio (All Levels Global + Official Levels + Any Online Level ID)
+// Tab 4: Level Studio (Level Packs + Main RobTop Levels List Manager!)
 // ----------------------------------------------------------------------------
 
 void GlobalStudioPopup::buildLevelsTab() {
@@ -1510,58 +1514,208 @@ void GlobalStudioPopup::buildLevelsTab() {
     topMenu->setPosition({ 0.f, 0.f });
     m_bodyHost->addChild(topMenu, 5);
 
-    // Top row: Global All-Levels Texture Pack button + Online Level ID quick open
-    bool hasGlobal = GlobalStudioManager::get().getLevelConfig("global").has_value();
-    auto globSpr = ButtonSprite::create(
-        hasGlobal ? "All Levels Pack (Active)" : "All Levels (Global Pack)",
+    // Sub-tab switcher: "Level Packs" vs "Main List (Hide / Add)"
+    auto st0Spr = ButtonSprite::create(
+        "Level Packs",
+        118,
+        true,
         "goldFont.fnt",
-        hasGlobal ? "GJ_button_01.png" : "GJ_button_03.png",
-        0.68f
+        m_levelsSubTab == 0 ? "GJ_button_01.png" : "GJ_button_04.png",
+        24.f,
+        0.64f
     );
-    globSpr->setScale(0.60f);
-    auto globBtn = CCMenuItemExt::createSpriteExtra(globSpr, [this](CCMenuItemSpriteExtra*) {
-        LevelCustomizePopup::create("global", "All Levels (Global)", [this]() {
+    st0Spr->setScale(0.72f);
+    auto st0Btn = CCMenuItemExt::createSpriteExtra(st0Spr, [this](CCMenuItemSpriteExtra*) {
+        m_levelsSubTab = 0;
+        this->rebuildBody();
+    });
+    st0Btn->setPosition({ 82.f, m_size.height - 76.f });
+    topMenu->addChild(st0Btn);
+
+    auto st1Spr = ButtonSprite::create(
+        "Main Levels List",
+        142,
+        true,
+        "goldFont.fnt",
+        m_levelsSubTab == 1 ? "GJ_button_01.png" : "GJ_button_04.png",
+        24.f,
+        0.64f
+    );
+    st1Spr->setScale(0.72f);
+    auto st1Btn = CCMenuItemExt::createSpriteExtra(st1Spr, [this](CCMenuItemSpriteExtra*) {
+        m_levelsSubTab = 1;
+        this->rebuildBody();
+    });
+    st1Btn->setPosition({ 200.f, m_size.height - 76.f });
+    topMenu->addChild(st1Btn);
+
+    if (m_levelsSubTab == 0) {
+        // ---- Sub-tab 0: Per-Level & Global Texture Packs ----
+        bool hasGlobal = GlobalStudioManager::get().getLevelConfig("global").has_value();
+        auto globSpr = ButtonSprite::create(
+            hasGlobal ? "All Levels (On)" : "All Levels Pack",
+            "goldFont.fnt",
+            hasGlobal ? "GJ_button_02.png" : "GJ_button_03.png",
+            0.66f
+        );
+        globSpr->setScale(0.56f);
+        auto globBtn = CCMenuItemExt::createSpriteExtra(globSpr, [this](CCMenuItemSpriteExtra*) {
+            LevelCustomizePopup::create("global", "All Levels (Global)", [this]() {
+                this->rebuildBody();
+            })->show();
+        });
+        globBtn->setPosition({ 382.f, m_size.height - 76.f });
+        topMenu->addChild(globBtn);
+
+        auto idInput = TextInput::create(168.f, "Online Level ID (e.g. Bloodbath)", "chatFont.fnt");
+        idInput->setScale(0.74f);
+        idInput->setString(m_levelIdInput);
+        idInput->setCommonFilter(CommonFilter::Uint);
+        idInput->setPosition({ 112.f, m_size.height - 102.f });
+        idInput->setCallback([this](std::string const& v) { m_levelIdInput = v; });
+        m_bodyHost->addChild(idInput, 4);
+
+        auto openIdSpr = ButtonSprite::create("Customize ID", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+        openIdSpr->setScale(0.52f);
+        auto openIdBtn = CCMenuItemExt::createSpriteExtra(openIdSpr, [this](CCMenuItemSpriteExtra*) {
+            int id = numFromString<int>(m_levelIdInput).unwrapOr(0);
+            if (id <= 0) {
+                Notification::create("Enter a valid online level ID first!", NotificationIcon::Warning)->show();
+                return;
+            }
+            LevelCustomizePopup::create(
+                GlobalStudioManager::makeLevelKeyFromID(id),
+                fmt::format("Level #{}", id),
+                [this]() { this->rebuildBody(); }
+            )->show();
+        });
+        openIdBtn->setPosition({ 248.f, m_size.height - 102.f });
+        topMenu->addChild(openIdBtn);
+
+        auto boxBg = makeDarkBox({ 434.f, 174.f }, 110);
+        boxBg->setPosition({ m_size.width / 2.f, 102.f });
+        m_bodyHost->addChild(boxBg, 1);
+
+        auto scroll = createSmoothScroll({ 422.f, 164.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+        float innerW = scroll->getContentSize().width;
+
+        auto const& levels = GlobalStudioManager::getOfficialLevels();
+        float rowH = 34.f;
+        float totalH = std::max(164.f, static_cast<float>(levels.size()) * rowH + 6.f);
+        scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+        auto menu = ScrollFriendlyMenu::create();
+        menu->setPosition({ 0.f, 0.f });
+        menu->setContentSize({ innerW, totalH });
+        scroll->m_contentLayer->addChild(menu);
+
+        for (size_t i = 0; i < levels.size(); ++i) {
+            auto const& lv = levels[i];
+            float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+            std::string key = GlobalStudioManager::makeLevelKeyFromID(lv.levelID);
+            bool active = GlobalStudioManager::get().getLevelConfig(key).has_value();
+
+            auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 140);
+            rowBg->setColor(active ? ccColor3B{ 26, 68, 54 } : ccColor3B{ 35, 42, 68 });
+            rowBg->setPosition({ innerW / 2.f, y });
+            scroll->m_contentLayer->addChild(rowBg, -1);
+
+            if (auto face = CCSprite::createWithSpriteFrameName(lv.difficultyFrame.c_str())) {
+                limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
+                face->setPosition({ 22.f, y });
+                scroll->m_contentLayer->addChild(face, 2);
+            }
+
+            auto nameLbl = CCLabelBMFont::create(lv.name.c_str(), "bigFont.fnt");
+            nameLbl->setAnchorPoint({ 0.f, 0.5f });
+            nameLbl->limitLabelWidth(215.f, 0.38f, 0.14f);
+            nameLbl->setPosition({ 40.f, y });
+            scroll->m_contentLayer->addChild(nameLbl, 2);
+
+            if (active) {
+                auto tag = CCLabelBMFont::create("Custom Pack", "chatFont.fnt");
+                tag->setScale(0.54f);
+                tag->setColor({ 125, 255, 175 });
+                tag->setPosition({ innerW - 118.f, y });
+                scroll->m_contentLayer->addChild(tag, 2);
+            }
+
+            std::string lvName = lv.name;
+            auto editSpr = ButtonSprite::create("Customize", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+            editSpr->setScale(0.54f);
+            auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, key, lvName](CCMenuItemSpriteExtra*) {
+                LevelCustomizePopup::create(key, lvName, [this]() {
+                    this->rebuildBody();
+                })->show();
+            });
+            editBtn->setPosition({ innerW - 46.f, y });
+            menu->addChild(editBtn);
+        }
+
+        scroll->moveToTop();
+        return;
+    }
+
+    // ---- Sub-tab 1: Main Levels List (Add Custom Main Levels + Hide Official Main Levels!) ----
+    auto addLvlSpr = ButtonSprite::create("+ Add Level", "goldFont.fnt", "GJ_button_01.png", 0.66f);
+    addLvlSpr->setScale(0.56f);
+    auto addLvlBtn = CCMenuItemExt::createSpriteExtra(addLvlSpr, [this](CCMenuItemSpriteExtra*) {
+        AddMainLevelPopup::create([this]() {
+            this->notifyChanged();
             this->rebuildBody();
         })->show();
     });
-    globBtn->setPosition({ 116.f, m_size.height - 78.f });
-    topMenu->addChild(globBtn);
+    addLvlBtn->setPosition({ 382.f, m_size.height - 76.f });
+    topMenu->addChild(addLvlBtn);
 
-    auto idInput = TextInput::create(116.f, "Online Level ID", "chatFont.fnt");
-    idInput->setScale(0.76f);
-    idInput->setString(m_levelIdInput);
-    idInput->setCommonFilter(CommonFilter::Uint);
-    idInput->setPosition({ 306.f, m_size.height - 78.f });
-    idInput->setCallback([this](std::string const& v) { m_levelIdInput = v; });
-    m_bodyHost->addChild(idInput, 4);
-
-    auto openIdSpr = ButtonSprite::create("Edit ID", "goldFont.fnt", "GJ_button_05.png", 0.65f);
-    openIdSpr->setScale(0.56f);
-    auto openIdBtn = CCMenuItemExt::createSpriteExtra(openIdSpr, [this](CCMenuItemSpriteExtra*) {
-        int id = numFromString<int>(m_levelIdInput).unwrapOr(0);
-        if (id <= 0) {
-            Notification::create("Enter a valid online level ID first!", NotificationIcon::Warning)->show();
-            return;
-        }
-        LevelCustomizePopup::create(
-            GlobalStudioManager::makeLevelKeyFromID(id),
-            fmt::format("Level #{}", id),
-            [this]() { this->rebuildBody(); }
-        )->show();
+    // Quick bar: Create New Slot toggle + Hide All Vanilla + Show All Vanilla
+    auto slotTog = CCMenuItemExt::createTogglerWithStandardSprites(0.55f, [this](CCMenuItemToggler* t) {
+        GlobalStudioManager::get().setShowCreateNewSlot(!t->isToggled());
+        Notification::create("Updated Main Levels slot! Re-open Play menu to apply.", NotificationIcon::Success)->show();
     });
-    openIdBtn->setPosition({ 404.f, m_size.height - 78.f });
-    topMenu->addChild(openIdBtn);
+    slotTog->toggle(GlobalStudioManager::get().getShowCreateNewSlot());
+    slotTog->setPosition({ 34.f, m_size.height - 103.f });
+    topMenu->addChild(slotTog);
 
-    auto boxBg = makeDarkBox({ 434.f, 198.f }, 110);
-    boxBg->setPosition({ m_size.width / 2.f, 114.f });
+    auto slotLbl = CCLabelBMFont::create("Create New Slot", "bigFont.fnt");
+    slotLbl->setScale(0.32f);
+    slotLbl->setAnchorPoint({ 0.f, 0.5f });
+    slotLbl->setPosition({ 48.f, m_size.height - 103.f });
+    m_bodyHost->addChild(slotLbl, 2);
+
+    auto hideAllSpr = ButtonSprite::create("Hide All RobTop", "goldFont.fnt", "GJ_button_06.png", 0.62f);
+    hideAllSpr->setScale(0.46f);
+    auto hideAllBtn = CCMenuItemExt::createSpriteExtra(hideAllSpr, [this](CCMenuItemSpriteExtra*) {
+        GlobalStudioManager::get().setAllOfficialMainLevelsHidden(true);
+        Notification::create("Hidden all official RobTop main levels!", NotificationIcon::Success)->show();
+        this->rebuildBody();
+    });
+    hideAllBtn->setPosition({ 248.f, m_size.height - 103.f });
+    topMenu->addChild(hideAllBtn);
+
+    auto showAllSpr = ButtonSprite::create("Show All RobTop", "goldFont.fnt", "GJ_button_01.png", 0.62f);
+    showAllSpr->setScale(0.46f);
+    auto showAllBtn = CCMenuItemExt::createSpriteExtra(showAllSpr, [this](CCMenuItemSpriteExtra*) {
+        GlobalStudioManager::get().setAllOfficialMainLevelsHidden(false);
+        Notification::create("Restored all official RobTop main levels!", NotificationIcon::Success)->show();
+        this->rebuildBody();
+    });
+    showAllBtn->setPosition({ 372.f, m_size.height - 103.f });
+    topMenu->addChild(showAllBtn);
+
+    auto boxBg = makeDarkBox({ 434.f, 172.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 101.f });
     m_bodyHost->addChild(boxBg, 1);
 
-    auto scroll = createSmoothScroll({ 422.f, 188.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
+    auto scroll = createSmoothScroll({ 422.f, 162.f }, { 20.f, 20.f }, m_bodyHost, 3, true);
     float innerW = scroll->getContentSize().width;
 
-    auto const& levels = GlobalStudioManager::getOfficialLevels();
+    auto const& customMains = GlobalStudioManager::get().getCustomMainLevels();
+    auto const& official = GlobalStudioManager::getOfficialLevels();
+    // Rows: Custom Main Levels + 22 Official Levels + The Tower (-2) + Coming Soon (-1)
+    size_t totalRows = customMains.size() + official.size() + 2;
     float rowH = 34.f;
-    float totalH = std::max(188.f, static_cast<float>(levels.size()) * rowH + 6.f);
+    float totalH = std::max(162.f, static_cast<float>(totalRows) * rowH + 8.f);
     scroll->m_contentLayer->setContentSize({ innerW, totalH });
 
     auto menu = ScrollFriendlyMenu::create();
@@ -1569,49 +1723,116 @@ void GlobalStudioPopup::buildLevelsTab() {
     menu->setContentSize({ innerW, totalH });
     scroll->m_contentLayer->addChild(menu);
 
-    for (size_t i = 0; i < levels.size(); ++i) {
-        auto const& lv = levels[i];
-        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
-        std::string key = GlobalStudioManager::makeLevelKeyFromID(lv.levelID);
-        bool active = GlobalStudioManager::get().getLevelConfig(key).has_value();
+    size_t rowIdx = 0;
 
-        auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 140);
-        rowBg->setColor(active ? ccColor3B{ 26, 68, 54 } : ccColor3B{ 35, 42, 68 });
+    // 1. User-Added Custom Main Levels (at top with Up/Down/Delete!)
+    for (size_t i = 0; i < customMains.size(); ++i) {
+        auto const& cm = customMains[i];
+        float y = totalH - (static_cast<float>(rowIdx++) + 0.5f) * rowH - 4.f;
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 145);
+        rowBg->setColor({ 26, 68, 56 });
         rowBg->setPosition({ innerW / 2.f, y });
         scroll->m_contentLayer->addChild(rowBg, -1);
 
-        // Live difficulty face (uses Global override automatically if replaced!)
-        if (auto face = CCSprite::createWithSpriteFrameName(lv.difficultyFrame.c_str())) {
+        std::string diffFrame = GlobalStudioManager::difficultyFrameForCode(cm.difficulty);
+        if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
             limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
             face->setPosition({ 22.f, y });
             scroll->m_contentLayer->addChild(face, 2);
         }
 
-        auto nameLbl = CCLabelBMFont::create(lv.name.c_str(), "bigFont.fnt");
+        auto nameLbl = CCLabelBMFont::create(fmt::format("[Custom] {}", cm.name).c_str(), "bigFont.fnt");
         nameLbl->setAnchorPoint({ 0.f, 0.5f });
-        nameLbl->limitLabelWidth(215.f, 0.38f, 0.14f);
+        nameLbl->setColor({ 145, 255, 200 });
+        nameLbl->limitLabelWidth(210.f, 0.34f, 0.13f);
+        nameLbl->setPosition({ 40.f, y + 5.f });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        std::string sub = cm.isLocal ? "Local Level" : fmt::format("by {} (#{})", cm.creator.empty() ? "Online" : cm.creator, cm.levelID);
+        auto subLbl = CCLabelBMFont::create(sub.c_str(), "chatFont.fnt");
+        subLbl->setAnchorPoint({ 0.f, 0.5f });
+        subLbl->setColor({ 180, 235, 255 });
+        subLbl->setScale(0.50f);
+        subLbl->setPosition({ 40.f, y - 8.f });
+        scroll->m_contentLayer->addChild(subLbl, 2);
+
+        std::string cmId = cm.id;
+        auto upSpr = ButtonSprite::create("^", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+        upSpr->setScale(0.45f);
+        auto upBtn = CCMenuItemExt::createSpriteExtra(upSpr, [this, cmId](CCMenuItemSpriteExtra*) {
+            GlobalStudioManager::get().moveCustomMainLevel(cmId, -1);
+            this->rebuildBody();
+        });
+        upBtn->setPosition({ innerW - 86.f, y });
+        menu->addChild(upBtn);
+
+        auto dnSpr = ButtonSprite::create("v", "goldFont.fnt", "GJ_button_05.png", 0.65f);
+        dnSpr->setScale(0.45f);
+        auto dnBtn = CCMenuItemExt::createSpriteExtra(dnSpr, [this, cmId](CCMenuItemSpriteExtra*) {
+            GlobalStudioManager::get().moveCustomMainLevel(cmId, +1);
+            this->rebuildBody();
+        });
+        dnBtn->setPosition({ innerW - 56.f, y });
+        menu->addChild(dnBtn);
+
+        auto delSpr = ButtonSprite::create("X", "goldFont.fnt", "GJ_button_06.png", 0.65f);
+        delSpr->setScale(0.46f);
+        auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, cmId](CCMenuItemSpriteExtra*) {
+            GlobalStudioManager::get().removeCustomMainLevel(cmId);
+            Notification::create("Removed custom level from Main Levels", NotificationIcon::Info)->show();
+            this->rebuildBody();
+        });
+        delBtn->setPosition({ innerW - 22.f, y });
+        menu->addChild(delBtn);
+    }
+
+    // 2. Official Main Levels (1..22) + The Tower (-2) + Coming Soon (-1) with Show/Hide toggle!
+    auto addOfficialHideRow = [&](int lvlId, std::string const& name, std::string const& diffFrame) {
+        float y = totalH - (static_cast<float>(rowIdx++) + 0.5f) * rowH - 4.f;
+        bool hidden = GlobalStudioManager::get().isMainLevelHidden(lvlId);
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 30.f }, 140);
+        rowBg->setColor(hidden ? ccColor3B{ 68, 30, 34 } : ccColor3B{ 35, 42, 68 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        if (!diffFrame.empty()) {
+            if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
+                limitNodeSize(face, { 22.f, 22.f }, 1.f, 0.1f);
+                face->setOpacity(hidden ? 110 : 255);
+                face->setPosition({ 22.f, y });
+                scroll->m_contentLayer->addChild(face, 2);
+            }
+        }
+
+        auto nameLbl = CCLabelBMFont::create(name.c_str(), "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->setColor(hidden ? ccColor3B{ 255, 160, 160 } : ccColor3B{ 255, 255, 255 });
+        nameLbl->limitLabelWidth(230.f, 0.36f, 0.14f);
         nameLbl->setPosition({ 40.f, y });
         scroll->m_contentLayer->addChild(nameLbl, 2);
 
-        if (active) {
-            auto tag = CCLabelBMFont::create("Custom Pack", "chatFont.fnt");
-            tag->setScale(0.54f);
-            tag->setColor({ 125, 255, 175 });
-            tag->setPosition({ innerW - 118.f, y });
-            scroll->m_contentLayer->addChild(tag, 2);
-        }
-
-        std::string lvName = lv.name;
-        auto editSpr = ButtonSprite::create("Customize", "goldFont.fnt", "GJ_button_01.png", 0.65f);
-        editSpr->setScale(0.54f);
-        auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, key, lvName](CCMenuItemSpriteExtra*) {
-            LevelCustomizePopup::create(key, lvName, [this]() {
-                this->rebuildBody();
-            })->show();
+        auto btnSpr = ButtonSprite::create(
+            hidden ? "Hidden" : "Shown",
+            "goldFont.fnt",
+            hidden ? "GJ_button_06.png" : "GJ_button_01.png",
+            0.65f
+        );
+        btnSpr->setScale(0.52f);
+        auto btn = CCMenuItemExt::createSpriteExtra(btnSpr, [this, lvlId, hidden](CCMenuItemSpriteExtra*) {
+            GlobalStudioManager::get().setMainLevelHidden(lvlId, !hidden);
+            this->rebuildBody();
         });
-        editBtn->setPosition({ innerW - 46.f, y });
-        menu->addChild(editBtn);
+        btn->setPosition({ innerW - 44.f, y });
+        menu->addChild(btn);
+    };
+
+    for (auto const& lv : official) {
+        addOfficialHideRow(lv.levelID, lv.name, lv.difficultyFrame);
     }
+    addOfficialHideRow(-2, "The Tower", "GJ_starsIcon_001.png");
+    addOfficialHideRow(-1, "Coming Soon!", "GJ_infoIcon_001.png");
 
     scroll->moveToTop();
 }
@@ -1880,6 +2101,213 @@ void GlobalStudioPopup::buildSaveSyncTab() {
     noteLbl->setColor({ 185, 205, 230 });
     noteLbl->setPosition({ 348.f, 36.f });
     m_bodyHost->addChild(noteLbl, 2);
+}
+
+// ============================================================================
+// AddMainLevelPopup (Opened from the "+ Create New" empty slot on Main Levels!)
+// ============================================================================
+
+AddMainLevelPopup* AddMainLevelPopup::create(geode::Function<void()> onAdded) {
+    auto ret = new AddMainLevelPopup();
+    if (ret && ret->init(std::move(onAdded))) {
+        ret->autorelease();
+        return ret;
+    }
+    CC_SAFE_DELETE(ret);
+    return nullptr;
+}
+
+bool AddMainLevelPopup::init(geode::Function<void()> onAdded) {
+    if (!Popup::init(440.f, 298.f, "GJ_square01.png")) return false;
+    m_onAdded = std::move(onAdded);
+
+    this->setID("add-main-level-popup"_spr);
+    this->setTitle("Add Level to Main Screen", "goldFont.fnt", 0.74f, 22.f);
+
+    auto topMenu = CCMenu::create();
+    topMenu->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(topMenu, 5);
+
+    // 1. Hero button: Browse GD Online / Search with Checkmarks!
+    auto browseSpr = ButtonSprite::create("Browse GD Online / Search (Pick Level)", "goldFont.fnt", "GJ_button_01.png", 0.72f);
+    browseSpr->setScale(0.64f);
+    auto browseBtn = CCMenuItemExt::createSpriteExtra(browseSpr, [this](CCMenuItemSpriteExtra*) {
+        this->onClose(nullptr);
+        CustomContentManager::get().startMainLevelPicking();
+    });
+    browseBtn->setPosition({ m_size.width / 2.f, m_size.height - 56.f });
+    topMenu->addChild(browseBtn);
+
+    // 2. Quick tabs: Saved Online Levels vs My Created Levels + Search box
+    m_tabMenu = CCMenu::create();
+    m_tabMenu->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_tabMenu, 5);
+
+    auto searchInput = TextInput::create(160.f, "Filter saved levels...", "chatFont.fnt");
+    searchInput->setScale(0.76f);
+    searchInput->setPosition({ 342.f, m_size.height - 86.f });
+    searchInput->setCallback([this](std::string const& v) {
+        m_query = string::toLower(v);
+        this->rebuildList();
+    });
+    m_mainLayer->addChild(searchInput, 4);
+
+    auto boxBg = makeDarkBox({ 404.f, 168.f }, 110);
+    boxBg->setPosition({ m_size.width / 2.f, 110.f });
+    m_mainLayer->addChild(boxBg, 1);
+
+    m_listHost = CCNode::create();
+    m_listHost->setPosition({ 0.f, 0.f });
+    m_mainLayer->addChild(m_listHost, 3);
+
+    rebuildList();
+    return true;
+}
+
+void AddMainLevelPopup::rebuildList() {
+    if (m_tabMenu) {
+        m_tabMenu->removeAllChildren();
+        auto t0 = CCMenuItemExt::createSpriteExtra(
+            createTabPill("Saved Online", m_sourceTab == 0, 128.f),
+            [this](CCMenuItemSpriteExtra*) { m_sourceTab = 0; this->rebuildList(); }
+        );
+        t0->setPosition({ 76.f, m_size.height - 86.f });
+        m_tabMenu->addChild(t0);
+
+        auto t1 = CCMenuItemExt::createSpriteExtra(
+            createTabPill("My Levels", m_sourceTab == 1, 110.f),
+            [this](CCMenuItemSpriteExtra*) { m_sourceTab = 1; this->rebuildList(); }
+        );
+        t1->setPosition({ 184.f, m_size.height - 86.f });
+        m_tabMenu->addChild(t1);
+    }
+
+    if (!m_listHost) return;
+    m_listHost->removeAllChildren();
+
+    std::vector<Ref<GJGameLevel>> levels;
+    if (m_sourceTab == 0) {
+        if (auto glm = GameLevelManager::sharedState()) {
+            if (auto arr = glm->getSavedLevels(false, 0)) {
+                for (auto obj : CCArrayExt<CCObject*>(arr)) {
+                    if (auto lv = typeinfo_cast<GJGameLevel*>(obj)) {
+                        std::string n = string::toLower(std::string(lv->m_levelName));
+                        std::string c = string::toLower(std::string(lv->m_creatorName));
+                        if (m_query.empty() || n.find(m_query) != std::string::npos || c.find(m_query) != std::string::npos) {
+                            levels.push_back(lv);
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        if (auto llm = LocalLevelManager::sharedState()) {
+            if (llm->m_localLevels) {
+                for (auto obj : CCArrayExt<CCObject*>(llm->m_localLevels)) {
+                    if (auto lv = typeinfo_cast<GJGameLevel*>(obj)) {
+                        std::string n = string::toLower(std::string(lv->m_levelName));
+                        if (m_query.empty() || n.find(m_query) != std::string::npos) {
+                            levels.push_back(lv);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (levels.empty()) {
+        auto msg = CCLabelBMFont::create(
+            m_sourceTab == 0
+                ? "No saved online levels found here.\nTap 'Browse GD Online / Search' above to pick ANY level!"
+                : "No local created levels found.\nTap 'Browse GD Online / Search' above to pick ANY online level!",
+            "chatFont.fnt"
+        );
+        msg->setAlignment(kCCTextAlignmentCenter);
+        msg->setScale(0.60f);
+        msg->setColor({ 210, 225, 245 });
+        msg->setPosition({ m_size.width / 2.f, 112.f });
+        m_listHost->addChild(msg);
+        return;
+    }
+
+    auto scroll = createSmoothScroll({ 392.f, 158.f }, { 20.f, 31.f }, m_listHost, 3, true);
+    float innerW = scroll->getContentSize().width;
+    float rowH = 36.f;
+    float totalH = std::max(158.f, static_cast<float>(levels.size()) * rowH + 6.f);
+    scroll->m_contentLayer->setContentSize({ innerW, totalH });
+
+    auto menu = ScrollFriendlyMenu::create();
+    menu->setPosition({ 0.f, 0.f });
+    menu->setContentSize({ innerW, totalH });
+    scroll->m_contentLayer->addChild(menu);
+
+    for (size_t i = 0; i < levels.size(); ++i) {
+        auto lv = levels[i];
+        float y = totalH - (static_cast<float>(i) + 0.5f) * rowH - 3.f;
+
+        auto rowBg = makeDarkBox({ innerW - 8.f, 32.f }, 140);
+        rowBg->setColor({ 36, 44, 72 });
+        rowBg->setPosition({ innerW / 2.f, y });
+        scroll->m_contentLayer->addChild(rowBg, -1);
+
+        int diffCode = GlobalStudioManager::extractDifficultyCode(lv);
+        std::string diffFrame = GlobalStudioManager::difficultyFrameForCode(diffCode);
+        if (auto face = CCSprite::createWithSpriteFrameName(diffFrame.c_str())) {
+            limitNodeSize(face, { 24.f, 24.f }, 1.f, 0.1f);
+            face->setPosition({ 22.f, y });
+            scroll->m_contentLayer->addChild(face, 2);
+        }
+
+        std::string lvName = lv->m_levelName.empty() ? "Unnamed" : std::string(lv->m_levelName);
+        auto nameLbl = CCLabelBMFont::create(lvName.c_str(), "bigFont.fnt");
+        nameLbl->setAnchorPoint({ 0.f, 0.5f });
+        nameLbl->limitLabelWidth(220.f, 0.36f, 0.14f);
+        nameLbl->setPosition({ 42.f, y + 6.f });
+        scroll->m_contentLayer->addChild(nameLbl, 2);
+
+        std::string sub = (m_sourceTab == 1)
+            ? fmt::format("Local  •  {}% Normal", lv->m_normalPercent.value())
+            : fmt::format("by {}  •  {}*  •  {}%", lv->m_creatorName, lv->m_stars.value(), lv->m_normalPercent.value());
+        auto subLbl = CCLabelBMFont::create(sub.c_str(), "chatFont.fnt");
+        subLbl->setAnchorPoint({ 0.f, 0.5f });
+        subLbl->setColor({ 165, 225, 255 });
+        subLbl->limitLabelWidth(220.f, 0.52f, 0.20f);
+        subLbl->setPosition({ 42.f, y - 7.f });
+        scroll->m_contentLayer->addChild(subLbl, 2);
+
+        auto addSpr = ButtonSprite::create("+ Add", "goldFont.fnt", "GJ_button_01.png", 0.65f);
+        addSpr->setScale(0.56f);
+        auto addBtn = CCMenuItemExt::createSpriteExtra(addSpr, [this, lv](CCMenuItemSpriteExtra*) {
+            auto entry = GlobalStudioManager::makeCustomMainFromGameLevel(lv);
+            GlobalStudioManager::get().addCustomMainLevel(entry);
+
+            // Compute target page index for this newly added custom main level!
+            int officialVisible = 0;
+            for (int id = 1; id <= 22; ++id) {
+                if (!GlobalStudioManager::get().isMainLevelHidden(id)) ++officialVisible;
+            }
+            int idx = officialVisible + static_cast<int>(GlobalStudioManager::get().getCustomMainLevels().size()) - 1;
+            GlobalStudioManager::get().setPendingMainLevelPage(std::max(0, idx));
+
+            Notification::create(
+                fmt::format("Added '{}' to Main Levels!", entry.name),
+                NotificationIcon::Success
+            )->show();
+
+            auto cb = std::move(m_onAdded);
+            this->onClose(nullptr);
+            if (cb) {
+                cb();
+            } else {
+                // Reload LevelSelectLayer straight onto the newly added main level!
+                CCDirector::get()->replaceScene(CCTransitionFade::create(0.25f, LevelSelectLayer::scene(0)));
+            }
+        });
+        addBtn->setPosition({ innerW - 40.f, y });
+        menu->addChild(addBtn);
+    }
+
+    scroll->moveToTop();
 }
 
 } // namespace quickui

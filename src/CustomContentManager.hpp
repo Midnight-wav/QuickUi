@@ -32,6 +32,10 @@ struct SavedLevelEntry {
     std::string name;
     std::string creator;
     int stars = 0;
+    int difficulty = 0;
+    int coins = 0;
+    int normalPercent = 0;
+    int practicePercent = 0;
     bool isLocal = false;
 
     std::string uniqueKey() const {
@@ -89,6 +93,7 @@ struct PresetOption {
 
 struct LevelPickerSession {
     bool active = false;
+    bool forMainLevels = false;
     std::string hostLayerName;
     std::string elementId;
     std::string listTitle = "My Level List";
@@ -145,6 +150,7 @@ public:
         std::string const& listTitle,
         std::vector<SavedLevelEntry> const& initialLevels
     );
+    void startMainLevelPicking();
     bool isLevelPicked(GJGameLevel* level) const;
     void togglePickedLevel(GJGameLevel* level);
     void finishLevelPickingAndReturn();

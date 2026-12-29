@@ -447,19 +447,27 @@ void QuickUiOverlay::onOpenLevelStudio(CCObject*) {
         level = edit->m_level;
     } else if (auto ls = typeinfo_cast<LevelSelectLayer*>(m_targetContainer)) {
         if (ls->m_scrollLayer && ls->m_scrollLayer->m_pages) {
-            int pageIdx = ls->m_scrollLayer->m_page;
-            auto pages = ls->m_scrollLayer->m_pages;
-            int count = static_cast<int>(pages->count());
-            if (count > 0) {
-                int wrapped = ((pageIdx % count) + count) % count;
-                if (auto lp = typeinfo_cast<LevelPage*>(pages->objectAtIndex(wrapped))) {
-                    level = lp->m_level;
+            auto winSize = CCDirector::get()->getWinSize();
+            float centerX = winSize.width * 0.5f;
+            float bestDist = 1e9f;
+            LevelPage* bestPage = nullptr;
+            for (auto obj : CCArrayExt<CCObject*>(ls->m_scrollLayer->m_pages)) {
+                auto lp = typeinfo_cast<LevelPage*>(obj);
+                if (!lp || !lp->isVisible()) continue;
+                auto wc = lp->convertToWorldSpace(lp->getContentSize() * 0.5f);
+                float d = std::abs(wc.x - centerX);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestPage = lp;
                 }
+            }
+            if (bestPage) {
+                level = bestPage->m_level;
             }
         }
     }
 
-    if (level && level->m_levelID.value() != -1 && level->m_levelID.value() != -2) {
+    if (level && level->m_levelID.value() != -1 && level->m_levelID.value() != -2 && level->m_levelID.value() != -9999) {
         std::string key = GlobalStudioManager::makeLevelKey(level);
         std::string name = level->m_levelName.empty() ? "Level" : level->m_levelName;
         LevelCustomizePopup::create(key, name)->show();

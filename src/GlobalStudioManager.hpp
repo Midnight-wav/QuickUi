@@ -101,6 +101,20 @@ struct OfficialLevelPreset {
     std::string difficultyFrame;
 };
 
+struct CustomMainLevelEntry {
+    std::string id;
+    int levelID = 0;
+    std::string name;
+    std::string creator;
+    int difficulty = 0; // -1=Auto, 0=NA, 1=Easy, 2=Normal, 3=Hard, 4=Harder, 5=Insane, 6=HardDemon, 7=EasyDemon, 8=MedDemon, 9=InsaneDemon, 10=ExtremeDemon
+    int stars = 0;
+    int coins = 0;
+    int normalPercent = 0;
+    int practicePercent = 0;
+    bool isLocal = false;
+    cocos2d::ccColor3B bgColor = { 40, 125, 255 };
+};
+
 class GlobalStudioManager {
 public:
     static GlobalStudioManager& get();
@@ -236,6 +250,37 @@ public:
         ~TextHookBypassGuard();
     };
 
+    // ------------------------------------------------------------------------
+    // 6. Custom Main RobTop Levels List (Add Levels + Hide Official Levels!)
+    // ------------------------------------------------------------------------
+    bool isMainLevelHidden(int levelID) const;
+    void setMainLevelHidden(int levelID, bool hidden);
+    void setAllOfficialMainLevelsHidden(bool hidden);
+    bool getShowCreateNewSlot() const { return m_showCreateNewSlot; }
+    void setShowCreateNewSlot(bool show);
+
+    std::vector<CustomMainLevelEntry> const& getCustomMainLevels() const {
+        return m_customMainLevels;
+    }
+    std::optional<CustomMainLevelEntry> getCustomMainLevelById(std::string const& id) const;
+    CustomMainLevelEntry addCustomMainLevel(CustomMainLevelEntry entry);
+    void removeCustomMainLevel(std::string const& id);
+    void moveCustomMainLevel(std::string const& id, int delta);
+
+    static int extractDifficultyCode(GJGameLevel* level);
+    static std::string difficultyFrameForCode(int diffCode);
+    static cocos2d::ccColor3B defaultColorForDifficulty(int diffCode);
+    static CustomMainLevelEntry makeCustomMainFromGameLevel(GJGameLevel* level);
+    static GJGameLevel* findRealLevelForCustomMain(CustomMainLevelEntry const& entry);
+
+    GJGameLevel* buildDisplayLevelForCustomMain(CustomMainLevelEntry const& entry) const;
+    static GJGameLevel* buildCreateNewPlaceholderLevel();
+    cocos2d::CCArray* buildMainLevelsDynamicArray() const;
+
+    // Pending target page when returning to LevelSelectLayer after adding a main level
+    void setPendingMainLevelPage(int page) { m_pendingMainLevelPage = page; }
+    int consumePendingMainLevelPage();
+
     // Serialization helpers for PackSyncManager (compact JSON for GD Account Sync)
     matjson::Value toJson() const;
     void fromJson(matjson::Value const& root);
@@ -255,6 +300,11 @@ private:
     std::unordered_map<std::string, AudioOverride> m_audioOverrides;
     std::unordered_map<std::string, LevelCustomConfig> m_levelConfigs;
     std::unordered_map<std::string, std::string> m_textReplacements;
+
+    std::vector<int> m_hiddenMainLevels;
+    std::vector<CustomMainLevelEntry> m_customMainLevels;
+    bool m_showCreateNewSlot = true;
+    int m_pendingMainLevelPage = -1;
 
     bool m_loaded = false;
 };

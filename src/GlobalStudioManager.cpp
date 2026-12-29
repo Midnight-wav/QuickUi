@@ -11,10 +11,12 @@
 #include <Geode/binding/GJGroundLayer.hpp>
 #include <Geode/binding/GJRobotSprite.hpp>
 #include <Geode/binding/GJSpiderSprite.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameManager.hpp>
 #include <Geode/binding/LevelCell.hpp>
 #include <Geode/binding/LevelInfoLayer.hpp>
 #include <Geode/binding/LevelPage.hpp>
+#include <Geode/binding/LocalLevelManager.hpp>
 #include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/binding/PlayerObject.hpp>
@@ -522,6 +524,36 @@ matjson::Value GlobalStudioManager::toJson() const {
     }
     root["textReplacements"] = std::move(textsObj);
 
+    // 6. Custom Main Levels & Hidden Official Levels
+    matjson::Value mainObj = matjson::Value::object();
+    mainObj["showCreateNewSlot"] = m_showCreateNewSlot;
+    matjson::Value hidArr = matjson::Value::array();
+    for (int id : m_hiddenMainLevels) {
+        hidArr.push(id);
+    }
+    mainObj["hiddenOfficial"] = std::move(hidArr);
+
+    matjson::Value cmlArr = matjson::Value::array();
+    for (auto const& e : m_customMainLevels) {
+        matjson::Value o = matjson::Value::object();
+        o["id"] = e.id;
+        o["levelID"] = e.levelID;
+        o["name"] = e.name;
+        o["creator"] = e.creator;
+        o["difficulty"] = e.difficulty;
+        o["stars"] = e.stars;
+        o["coins"] = e.coins;
+        o["normalPercent"] = e.normalPercent;
+        o["practicePercent"] = e.practicePercent;
+        o["isLocal"] = e.isLocal;
+        o["r"] = static_cast<int>(e.bgColor.r);
+        o["g"] = static_cast<int>(e.bgColor.g);
+        o["b"] = static_cast<int>(e.bgColor.b);
+        cmlArr.push(std::move(o));
+    }
+    mainObj["customLevels"] = std::move(cmlArr);
+    root["mainLevels"] = std::move(mainObj);
+
     return root;
 }
 
@@ -535,6 +567,9 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
     m_audioOverrides.clear();
     m_levelConfigs.clear();
     m_textReplacements.clear();
+    m_hiddenMainLevels.clear();
+    m_customMainLevels.clear();
+    m_showCreateNewSlot = true;
 
     if (!root.isObject()) return;
 
@@ -632,6 +667,39 @@ void GlobalStudioManager::fromJson(matjson::Value const& root) {
             }
         }
     }
+
+    if (root.contains("mainLevels") && root["mainLevels"].isObject()) {
+        auto const& ml = root["mainLevels"];
+        if (ml.contains("showCreateNewSlot")) {
+            m_showCreateNewSlot = ml["showCreateNewSlot"].asBool().unwrapOr(true);
+        }
+        if (ml.contains("hiddenOfficial") && ml["hiddenOfficial"].isArray()) {
+            for (auto const& v : ml["hiddenOfficial"]) {
+                int id = static_cast<int>(v.asInt().unwrapOr(0));
+                if (id != 0) m_hiddenMainLevels.push_back(id);
+            }
+        }
+        if (ml.contains("customLevels") && ml["customLevels"].isArray()) {
+            for (auto const& v : ml["customLevels"]) {
+                if (!v.isObject()) continue;
+                CustomMainLevelEntry e;
+                e.id = v.contains("id") ? v["id"].asString().unwrapOr("") : "";
+                e.levelID = static_cast<int>(v.contains("levelID") ? v["levelID"].asInt().unwrapOr(0) : 0);
+                e.name = v.contains("name") ? v["name"].asString().unwrapOr("Custom Level") : "Custom Level";
+                e.creator = v.contains("creator") ? v["creator"].asString().unwrapOr("") : "";
+                e.difficulty = static_cast<int>(v.contains("difficulty") ? v["difficulty"].asInt().unwrapOr(0) : 0);
+                e.stars = static_cast<int>(v.contains("stars") ? v["stars"].asInt().unwrapOr(0) : 0);
+                e.coins = static_cast<int>(v.contains("coins") ? v["coins"].asInt().unwrapOr(0) : 0);
+                e.normalPercent = static_cast<int>(v.contains("normalPercent") ? v["normalPercent"].asInt().unwrapOr(0) : 0);
+                e.practicePercent = static_cast<int>(v.contains("practicePercent") ? v["practicePercent"].asInt().unwrapOr(0) : 0);
+                e.isLocal = v.contains("isLocal") ? v["isLocal"].asBool().unwrapOr(false) : false;
+                if (v.contains("r")) e.bgColor.r = static_cast<GLubyte>(std::clamp<int64_t>(v["r"].asInt().unwrapOr(40), 0, 255));
+                if (v.contains("g")) e.bgColor.g = static_cast<GLubyte>(std::clamp<int64_t>(v["g"].asInt().unwrapOr(125), 0, 255));
+                if (v.contains("b")) e.bgColor.b = static_cast<GLubyte>(std::clamp<int64_t>(v["b"].asInt().unwrapOr(255), 0, 255));
+                if (!e.id.empty()) m_customMainLevels.push_back(std::move(e));
+            }
+        }
+    }
 }
 
 void GlobalStudioManager::load() {
@@ -657,6 +725,9 @@ void GlobalStudioManager::resetAll() {
     m_audioOverrides.clear();
     m_levelConfigs.clear();
     m_textReplacements.clear();
+    m_hiddenMainLevels.clear();
+    m_customMainLevels.clear();
+    m_showCreateNewSlot = true;
     save();
 }
 
@@ -1635,6 +1706,309 @@ std::string GlobalStudioManager::resolveHookText(char const* originalText) const
         }
     }
     return "";
+}
+
+// ============================================================================
+// 6. Custom Main RobTop Levels List (Add Levels + Hide Official Levels!)
+// ============================================================================
+
+bool GlobalStudioManager::isMainLevelHidden(int levelID) const {
+    return std::find(m_hiddenMainLevels.begin(), m_hiddenMainLevels.end(), levelID) != m_hiddenMainLevels.end();
+}
+
+void GlobalStudioManager::setMainLevelHidden(int levelID, bool hidden) {
+    auto it = std::find(m_hiddenMainLevels.begin(), m_hiddenMainLevels.end(), levelID);
+    if (hidden) {
+        if (it == m_hiddenMainLevels.end()) {
+            m_hiddenMainLevels.push_back(levelID);
+        }
+    } else {
+        if (it != m_hiddenMainLevels.end()) {
+            m_hiddenMainLevels.erase(it);
+        }
+    }
+    save();
+}
+
+void GlobalStudioManager::setAllOfficialMainLevelsHidden(bool hidden) {
+    if (hidden) {
+        m_hiddenMainLevels.clear();
+        for (int id = 1; id <= 22; ++id) {
+            m_hiddenMainLevels.push_back(id);
+        }
+        m_hiddenMainLevels.push_back(-2); // The Tower
+        m_hiddenMainLevels.push_back(-1); // Coming Soon
+    } else {
+        m_hiddenMainLevels.clear();
+    }
+    save();
+}
+
+void GlobalStudioManager::setShowCreateNewSlot(bool show) {
+    m_showCreateNewSlot = show;
+    save();
+}
+
+std::optional<CustomMainLevelEntry> GlobalStudioManager::getCustomMainLevelById(std::string const& id) const {
+    for (auto const& e : m_customMainLevels) {
+        if (e.id == id) return e;
+    }
+    return std::nullopt;
+}
+
+CustomMainLevelEntry GlobalStudioManager::addCustomMainLevel(CustomMainLevelEntry entry) {
+    if (entry.id.empty()) {
+        auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()
+        ).count();
+        entry.id = fmt::format("cml_{}_{}", stamp, m_customMainLevels.size());
+    }
+    // Avoid duplicates for the same online levelID (update in place if re-added!)
+    if (!entry.isLocal && entry.levelID > 0) {
+        for (auto& existing : m_customMainLevels) {
+            if (!existing.isLocal && existing.levelID == entry.levelID) {
+                entry.id = existing.id;
+                existing = entry;
+                save();
+                return existing;
+            }
+        }
+    }
+    m_customMainLevels.push_back(entry);
+    save();
+    return entry;
+}
+
+void GlobalStudioManager::removeCustomMainLevel(std::string const& id) {
+    m_customMainLevels.erase(
+        std::remove_if(m_customMainLevels.begin(), m_customMainLevels.end(), [&](CustomMainLevelEntry const& e) {
+            return e.id == id;
+        }),
+        m_customMainLevels.end()
+    );
+    save();
+}
+
+void GlobalStudioManager::moveCustomMainLevel(std::string const& id, int delta) {
+    for (size_t i = 0; i < m_customMainLevels.size(); ++i) {
+        if (m_customMainLevels[i].id == id) {
+            int target = static_cast<int>(i) + delta;
+            if (target >= 0 && target < static_cast<int>(m_customMainLevels.size())) {
+                std::swap(m_customMainLevels[i], m_customMainLevels[static_cast<size_t>(target)]);
+                save();
+            }
+            return;
+        }
+    }
+}
+
+int GlobalStudioManager::extractDifficultyCode(GJGameLevel* level) {
+    if (!level) return 0;
+    if (level->m_autoLevel) return -1;
+    if (level->m_demon.value() > 0) {
+        switch (level->m_demonDifficulty) {
+            case 3: return 7;  // Easy Demon
+            case 4: return 8;  // Medium Demon
+            case 5: return 9;  // Insane Demon
+            case 6: return 10; // Extreme Demon
+            default: return 6; // Hard Demon
+        }
+    }
+    if (level->m_ratings > 0) {
+        int avg = level->m_ratingsSum / level->m_ratings;
+        if (avg <= 10) return 1;
+        if (avg <= 20) return 2;
+        if (avg <= 30) return 3;
+        if (avg <= 40) return 4;
+        return 5;
+    }
+    int raw = static_cast<int>(level->m_difficulty);
+    if (raw >= 1 && raw <= 10) return raw;
+    return 0;
+}
+
+std::string GlobalStudioManager::difficultyFrameForCode(int diffCode) {
+    switch (diffCode) {
+        case -1: return "difficulty_auto_btn_001.png";
+        case 1:  return "difficulty_01_btn_001.png";
+        case 2:  return "difficulty_02_btn_001.png";
+        case 3:  return "difficulty_03_btn_001.png";
+        case 4:  return "difficulty_04_btn_001.png";
+        case 5:  return "difficulty_05_btn_001.png";
+        case 6:  return "difficulty_06_btn_001.png";
+        case 7:  return "difficulty_07_btn_001.png";
+        case 8:  return "difficulty_08_btn_001.png";
+        case 9:  return "difficulty_09_btn_001.png";
+        case 10: return "difficulty_10_btn_001.png";
+        default: return "difficulty_00_btn_001.png";
+    }
+}
+
+ccColor3B GlobalStudioManager::defaultColorForDifficulty(int diffCode) {
+    switch (diffCode) {
+        case -1: return { 215, 165, 35 };  // Auto (Gold)
+        case 1:  return { 40, 125, 255 };  // Easy (Blue)
+        case 2:  return { 40, 180, 75 };   // Normal (Green)
+        case 3:  return { 215, 155, 25 };  // Hard (Amber)
+        case 4:  return { 215, 70, 35 };   // Harder (Red-Orange)
+        case 5:  return { 175, 45, 210 };  // Insane (Purple)
+        case 6:  return { 175, 28, 45 };   // Hard Demon (Crimson)
+        case 7:  return { 115, 45, 200 };  // Easy Demon (Violet)
+        case 8:  return { 165, 35, 155 };  // Medium Demon (Magenta)
+        case 9:  return { 185, 25, 95 };   // Insane Demon (Rose Red)
+        case 10: return { 150, 15, 22 };   // Extreme Demon (Blood Red)
+        default: return { 60, 85, 145 };   // N/A (Slate Blue)
+    }
+}
+
+CustomMainLevelEntry GlobalStudioManager::makeCustomMainFromGameLevel(GJGameLevel* level) {
+    CustomMainLevelEntry e;
+    if (!level) return e;
+    e.isLocal = (level->m_levelType == GJLevelType::Editor || level->m_levelID.value() <= 0);
+    e.levelID = level->m_levelID.value();
+    e.name = level->m_levelName.empty() ? fmt::format("Level #{}", e.levelID) : std::string(level->m_levelName);
+    e.creator = std::string(level->m_creatorName);
+    e.difficulty = extractDifficultyCode(level);
+    e.stars = level->m_stars.value();
+    e.coins = std::clamp(level->m_coins, 0, 3);
+    e.normalPercent = std::clamp(level->m_normalPercent.value(), 0, 100);
+    e.practicePercent = std::clamp(level->m_practicePercent, 0, 100);
+    e.bgColor = defaultColorForDifficulty(e.difficulty);
+    return e;
+}
+
+GJGameLevel* GlobalStudioManager::findRealLevelForCustomMain(CustomMainLevelEntry const& entry) {
+    if (entry.isLocal) {
+        if (auto llm = LocalLevelManager::sharedState()) {
+            if (llm->m_localLevels) {
+                for (auto obj : CCArrayExt<CCObject*>(llm->m_localLevels)) {
+                    auto lv = typeinfo_cast<GJGameLevel*>(obj);
+                    if (lv && std::string(lv->m_levelName) == entry.name) {
+                        return lv;
+                    }
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    if (entry.levelID > 0) {
+        if (auto glm = GameLevelManager::sharedState()) {
+            if (auto saved = glm->getSavedLevel(entry.levelID)) {
+                return saved;
+            }
+        }
+    }
+    return nullptr;
+}
+
+GJGameLevel* GlobalStudioManager::buildDisplayLevelForCustomMain(CustomMainLevelEntry const& entry) const {
+    auto lvl = GJGameLevel::create();
+    if (!lvl) return nullptr;
+
+    // Live-sync stats from GD's real saved/local level if present on device!
+    CustomMainLevelEntry synced = entry;
+    if (auto realLvl = findRealLevelForCustomMain(entry)) {
+        if (!realLvl->m_levelName.empty()) synced.name = std::string(realLvl->m_levelName);
+        if (!realLvl->m_creatorName.empty()) synced.creator = std::string(realLvl->m_creatorName);
+        int liveDiff = extractDifficultyCode(realLvl);
+        if (liveDiff != 0 || synced.difficulty == 0) synced.difficulty = liveDiff;
+        if (realLvl->m_stars.value() > 0) synced.stars = realLvl->m_stars.value();
+        if (realLvl->m_coins > 0) synced.coins = std::clamp(realLvl->m_coins, 0, 3);
+        synced.normalPercent = std::clamp(realLvl->m_normalPercent.value(), 0, 100);
+        synced.practicePercent = std::clamp(realLvl->m_practicePercent, 0, 100);
+    }
+
+    lvl->m_levelID = synced.levelID > 0 ? synced.levelID : 990000;
+    lvl->m_levelName = synced.name;
+    lvl->m_creatorName = synced.creator;
+    lvl->m_stars = synced.stars;
+    lvl->m_coins = synced.coins;
+    lvl->m_normalPercent = synced.normalPercent;
+    lvl->m_practicePercent = synced.practicePercent;
+    lvl->m_levelType = GJLevelType::Main;
+
+    if (synced.difficulty == -1) {
+        lvl->m_autoLevel = true;
+        lvl->m_difficulty = GJDifficulty::Auto;
+    } else if (synced.difficulty >= 6) {
+        lvl->m_demon = 1;
+        lvl->m_difficulty = static_cast<GJDifficulty>(synced.difficulty);
+        if (synced.difficulty == 7) lvl->m_demonDifficulty = 3;
+        else if (synced.difficulty == 8) lvl->m_demonDifficulty = 4;
+        else if (synced.difficulty == 9) lvl->m_demonDifficulty = 5;
+        else if (synced.difficulty == 10) lvl->m_demonDifficulty = 6;
+        else lvl->m_demonDifficulty = 0;
+    } else {
+        lvl->m_difficulty = static_cast<GJDifficulty>(synced.difficulty);
+    }
+
+    lvl->setUserObject("quickui.quickui/custom-main-id", CCString::create(entry.id));
+    lvl->setUserObject("quickui.quickui/custom-main-diff", CCInteger::create(synced.difficulty));
+    return lvl;
+}
+
+GJGameLevel* GlobalStudioManager::buildCreateNewPlaceholderLevel() {
+    auto lvl = GJGameLevel::create();
+    if (!lvl) return nullptr;
+    lvl->m_levelID = -9999;
+    lvl->m_levelName = "Create New";
+    lvl->m_levelType = GJLevelType::Main;
+    lvl->setUserObject("quickui.quickui/create-new-slot", CCBool::create(true));
+    return lvl;
+}
+
+CCArray* GlobalStudioManager::buildMainLevelsDynamicArray() const {
+    auto arr = CCArray::create();
+    auto glm = GameLevelManager::sharedState();
+
+    // 1. Official RobTop main levels (1..22) that are not hidden
+    if (glm) {
+        for (int id = 1; id <= 22; ++id) {
+            if (isMainLevelHidden(id)) continue;
+            if (auto lvl = glm->getMainLevel(id, true)) {
+                arr->addObject(lvl);
+            }
+        }
+    }
+
+    // 2. User-added Custom Main Levels!
+    for (auto const& entry : m_customMainLevels) {
+        if (auto dispLvl = buildDisplayLevelForCustomMain(entry)) {
+            arr->addObject(dispLvl);
+        }
+    }
+
+    // 3. The Tower (-2) if not hidden
+    if (!isMainLevelHidden(-2)) {
+        auto tower = GJGameLevel::create();
+        tower->m_levelID = -2;
+        tower->m_levelName = "The Tower";
+        arr->addObject(tower);
+    }
+
+    // 4. "+ Create New" extra empty slot (when enabled, OR as safety fallback if list would be empty!)
+    if (m_showCreateNewSlot || arr->count() == 0) {
+        if (auto placeholder = buildCreateNewPlaceholderLevel()) {
+            arr->addObject(placeholder);
+        }
+    }
+
+    // 5. Coming Soon (-1) if not hidden
+    if (!isMainLevelHidden(-1)) {
+        auto soon = GJGameLevel::create();
+        soon->m_levelID = -1;
+        soon->m_levelName = "Coming Soon!";
+        arr->addObject(soon);
+    }
+
+    return arr;
+}
+
+int GlobalStudioManager::consumePendingMainLevelPage() {
+    int p = m_pendingMainLevelPage;
+    m_pendingMainLevelPage = -1;
+    return p;
 }
 
 } // namespace quickui

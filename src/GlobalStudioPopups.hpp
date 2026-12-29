@@ -91,9 +91,10 @@ protected:
 
     void notifyChanged();
 
-    int m_tab = 0;         // 0=Icons, 1=Fonts, 2=Text, 3=Audio, 4=Levels, 5=Save&Sync
-    int m_iconCat = 0;     // 0=difficulty, 1=currency, 2=gameplay
-    int m_fontSlot = 0;    // 0=main, 1=gold, 2=chat
+    int m_tab = 0;          // 0=Icons, 1=Fonts, 2=Text, 3=Audio, 4=Levels, 5=Save&Sync
+    int m_iconCat = 0;      // 0=difficulty, 1=currency, 2=gameplay
+    int m_fontSlot = 0;     // 0=main, 1=gold, 2=chat
+    int m_levelsSubTab = 0; // 0=Level Packs, 1=Main List (Hide/Add)
     std::string m_customFrameInput;
     std::string m_levelIdInput;
     std::string m_profileNameInput;
@@ -106,6 +107,24 @@ protected:
     cocos2d::CCNode* m_bodyHost = nullptr;
 
     geode::async::TaskHolder<geode::utils::file::PickResult> m_pickTask;
+};
+
+// Popup opened from the "+ Create New" empty slot on Main RobTop Levels (LevelSelectLayer)
+class AddMainLevelPopup : public geode::Popup {
+public:
+    static AddMainLevelPopup* create(geode::Function<void()> onAdded = nullptr);
+
+protected:
+    bool init(geode::Function<void()> onAdded);
+    void rebuildList();
+
+    geode::Function<void()> m_onAdded;
+    int m_sourceTab = 0; // 0 = Saved Online Levels, 1 = My Local Levels
+    std::string m_query;
+    std::string m_idInput;
+
+    cocos2d::CCMenu* m_tabMenu = nullptr;
+    cocos2d::CCNode* m_listHost = nullptr;
 };
 
 } // namespace quickui

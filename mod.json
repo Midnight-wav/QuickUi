@@ -8,9 +8,9 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v3.1.0",
+	"version": "v3.2.0",
 	"developer": "QuickUi",
-	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: edit ANY text or level name, hide coins, swap difficulty faces/stars/sprites, upload custom fonts & MP3/Jukebox music, customize any level, and sync across devices!",
+	"description": "Ultimate in-game Geometry Dash UI & Texture Pack Studio: add custom levels to Main RobTop Levels, hide official main levels, edit ANY text/level/coin/face, upload custom fonts & MP3/Jukebox music, and sync across devices!",
 	"tags": [
 		"customization",
 		"interface",

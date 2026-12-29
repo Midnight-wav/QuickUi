@@ -1404,99 +1404,31 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         targets.push_back(std::move(t));
     };
 
-    // 2. Special deep discovery for LevelSelectLayer's currently active LevelPage!
+    // 2. Special deep discovery for LevelSelectLayer's currently visible LevelPage!
     if (auto ls = typeinfo_cast<LevelSelectLayer*>(container)) {
         if (ls->m_scrollLayer && ls->m_scrollLayer->m_pages && ls->m_scrollLayer->m_pages->count() > 0) {
-            auto pages = ls->m_scrollLayer->m_pages;
-            int count = static_cast<int>(pages->count());
-            int wrapped = ((ls->m_scrollLayer->m_page % count) + count) % count;
-            if (auto page = typeinfo_cast<LevelPage*>(pages->objectAtIndex(wrapped))) {
-                int lvlId = page->m_level ? page->m_level->m_levelID.value() : wrapped;
-                std::string pfx = fmt::format("lvl-{}", lvlId);
-
-                auto addPageNode = [&](CCNode* n, std::string const& suffix, std::string const& niceName) {
-                    if (!n || isQuickUiInternalNode(n)) return;
-                    std::string key = layerName + "::" + pfx + "::" + suffix;
-                    if (!n->isVisible() && !UiOverrideManager::get().hasOverride(key)) return;
-                    auto r = getWorldBoundingBox(n);
-                    if (r.size.width < 6.f || r.size.height < 6.f) return;
-                    if (!r.intersectsRect(screenRect)) return;
-
-                    EditableTarget t;
-                    t.key = makeUniqueKey(key);
-                    t.displayName = niceName;
-                    t.node = n;
-                    t.container = container;
-                    t.isBackground = false;
-                    t.hostLayerName = layerName;
-                    targets.push_back(std::move(t));
-                };
-
-                addPageNode(page->m_difficultySprite, "difficulty", "Difficulty Face");
-                addPageNode(page->m_nameLabel, "name", "Level Name");
-                addPageNode(page->m_starsSprite, "star-icon", "Star Icon");
-                addPageNode(page->m_starsLabel, "stars-label", "Stars Count");
-                addPageNode(page->m_normalProgressBar, "normal-bar", "Normal Mode Bar");
-                addPageNode(page->m_normalProgressLabel, "normal-pct", "Normal Mode %");
-                addPageNode(page->m_practiceProgressBar, "practice-bar", "Practice Mode Bar");
-                addPageNode(page->m_practiceProgressLabel, "practice-pct", "Practice Mode %");
-
-                if (page->m_coins) {
-                    int ci = 0;
-                    for (auto obj : CCArrayExt<CCObject*>(page->m_coins)) {
-                        if (auto coinNode = typeinfo_cast<CCNode*>(obj)) {
-                            addPageNode(coinNode, fmt::format("coin-{}", ci), fmt::format("Secret Coin {}", ci + 1));
-                            ++ci;
-                        }
-                    }
+            LevelPage* bestPage = nullptr;
+            float bestDist = 1e9f;
+            float centerX = winSize.width * 0.5f;
+            for (auto obj : CCArrayExt<CCObject*>(ls->m_scrollLayer->m_pages)) {
+                auto p = typeinfo_cast<LevelPage*>(obj);
+                if (!p || !p->isVisible()) continue;
+                auto worldCenter = p->convertToWorldSpace(p->getContentSize() * 0.5f);
+                float d = std::abs(worldCenter.x - centerX);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestPage = p;
                 }
-
-                // Also discover labels & icons inside LevelPage (Normal Mode, Practice Mode, Orbs 50/50, Orb icon, etc.)
-                std::unordered_map<CCNode*, bool> seenPageNodes;
-                for (auto const& existing : targets) seenPageNodes[existing.node] = true;
-                seenPageNodes[page->m_levelDisplay] = true;
-
-                auto scanPageSubtree = [&](CCNode* parent, int depth, auto&& self) -> void {
-                    if (!parent || depth > 2) return;
-                    auto kids = parent->getChildren();
-                    if (!kids) return;
-                    int idxLbl = 0, idxSpr = 0;
-                    for (auto ch : CCArrayExt<CCNode*>(kids)) {
-                        if (!ch || isQuickUiInternalNode(ch) || ch == bgNode) continue;
-                        if (typeinfo_cast<CCMenu*>(ch)) continue;
-                        if (!ch->isVisible()) continue;
-
-                        if (auto lbl = typeinfo_cast<CCLabelBMFont*>(ch)) {
-                            if (!seenPageNodes[lbl]) {
-                                std::string s = lbl->getString() ? lbl->getString() : "";
-                                std::string suffix = !lbl->getID().empty() ? std::string(lbl->getID()) : fmt::format("page-lbl-{}", idxLbl++);
-                                std::string disp = s.empty() ? "Level Label" : (s.size() > 18 ? s.substr(0, 18) : s);
-                                if (s.find("Normal") != std::string::npos) { suffix = "normal-mode-lbl"; disp = "Normal Mode Text"; }
-                                else if (s.find("Practice") != std::string::npos) { suffix = "practice-mode-lbl"; disp = "Practice Mode Text"; }
-                                else if (s.find('/') != std::string::npos) { suffix = "orbs-lbl"; disp = "Mana Orbs Text"; }
-                                addPageNode(lbl, suffix, disp);
-                                seenPageNodes[lbl] = true;
-                            }
-                            continue;
-                        }
-                        if (auto spr = typeinfo_cast<CCSprite*>(ch)) {
-                            if (!seenPageNodes[spr]) {
-                                auto r = getWorldBoundingBox(spr);
-                                // Skip giant card frames / progress bar backgrounds
-                                if (r.size.width > 0.f && r.size.width < 120.f && r.size.height < 90.f) {
-                                    std::string suffix = !spr->getID().empty() ? std::string(spr->getID()) : fmt::format("page-spr-{}", idxSpr++);
-                                    addPageNode(spr, suffix, prettifyName(suffix));
-                                    seenPageNodes[spr] = true;
-                                }
-                            }
-                            continue;
-                        }
-                        if (ch == page->m_levelDisplay) {
-                            self(ch, depth + 1, self);
-                        }
-                    }
-                };
-                scanPageSubtree(page, 0, scanPageSubtree);
+            }
+            if (bestPage) {
+                auto pageTargets = discoverLevelPageTargets(bestPage, container, layerName);
+                for (auto& pt : pageTargets) {
+                    auto r = getWorldBoundingBox(pt.node);
+                    if (r.size.width < 6.f || r.size.height < 6.f) continue;
+                    if (!r.intersectsRect(screenRect)) continue;
+                    pt.key = makeUniqueKey(pt.key);
+                    targets.push_back(std::move(pt));
+                }
             }
         }
     }
@@ -1552,6 +1484,188 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
     }
 
     return targets;
+}
+
+std::vector<EditableTarget> UiOverrideManager::discoverLevelPageTargets(
+    LevelPage* page,
+    CCNode* container,
+    std::string const& layerName
+) {
+    std::vector<EditableTarget> targets;
+    if (!page || !page->m_level) return targets;
+    if (page->m_level->getUserObject("quickui.quickui/create-new-slot")) {
+        return targets;
+    }
+
+    std::string pfx;
+    if (auto customId = typeinfo_cast<CCString*>(page->m_level->getUserObject("quickui.quickui/custom-main-id"))) {
+        pfx = "cml-" + customId->m_sString;
+    } else {
+        int lvlId = page->m_level->m_levelID.value();
+        pfx = fmt::format("lvl-{}", lvlId);
+    }
+
+    auto addPageNode = [&](CCNode* n, std::string const& suffix, std::string const& niceName) {
+        if (!n || isQuickUiInternalNode(n)) return;
+        std::string key = layerName + "::" + pfx + "::" + suffix;
+        if (!n->isVisible() && !UiOverrideManager::get().hasOverride(key)) return;
+
+        EditableTarget t;
+        t.key = key;
+        t.displayName = niceName;
+        t.node = n;
+        t.container = container ? container : static_cast<CCNode*>(page);
+        t.isBackground = false;
+        t.hostLayerName = layerName;
+        targets.push_back(std::move(t));
+    };
+
+    addPageNode(page->m_difficultySprite, "difficulty", "Difficulty Face");
+    addPageNode(page->m_nameLabel, "name", "Level Name");
+    addPageNode(page->m_starsSprite, "star-icon", "Star Icon");
+    addPageNode(page->m_starsLabel, "stars-label", "Stars Count");
+    addPageNode(page->m_normalProgressBar, "normal-bar", "Normal Mode Bar");
+    addPageNode(page->m_normalProgressLabel, "normal-pct", "Normal Mode %");
+    addPageNode(page->m_practiceProgressBar, "practice-bar", "Practice Mode Bar");
+    addPageNode(page->m_practiceProgressLabel, "practice-pct", "Practice Mode %");
+
+    if (page->m_coins) {
+        int ci = 0;
+        for (auto obj : CCArrayExt<CCObject*>(page->m_coins)) {
+            if (auto coinNode = typeinfo_cast<CCNode*>(obj)) {
+                addPageNode(coinNode, fmt::format("coin-{}", ci), fmt::format("Secret Coin {}", ci + 1));
+                ++ci;
+            }
+        }
+    }
+
+    std::unordered_map<CCNode*, bool> seenPageNodes;
+    for (auto const& existing : targets) seenPageNodes[existing.node] = true;
+    seenPageNodes[page->m_levelDisplay] = true;
+
+    constexpr auto PAGE_SLOT_KEY = "quickui.quickui/page-slot-key";
+
+    auto scanPageSubtree = [&](CCNode* parent, int depth, auto&& self) -> void {
+        if (!parent || depth > 2) return;
+        auto kids = parent->getChildren();
+        if (!kids) return;
+        int idxLbl = 0, idxSpr = 0;
+        for (auto ch : CCArrayExt<CCNode*>(kids)) {
+            if (!ch || isQuickUiInternalNode(ch)) continue;
+            if (typeinfo_cast<CCMenu*>(ch)) continue;
+
+            if (auto lbl = typeinfo_cast<CCLabelBMFont*>(ch)) {
+                if (!seenPageNodes[lbl]) {
+                    std::string suffix;
+                    if (auto tagged = typeinfo_cast<CCString*>(lbl->getUserObject(PAGE_SLOT_KEY))) {
+                        suffix = tagged->m_sString;
+                    } else {
+                        std::string s = lbl->getString() ? lbl->getString() : "";
+                        if (s.find("Normal") != std::string::npos) suffix = "normal-mode-lbl";
+                        else if (s.find("Practice") != std::string::npos) suffix = "practice-mode-lbl";
+                        else if (s.find('/') != std::string::npos) suffix = "orbs-lbl";
+                        else suffix = !lbl->getID().empty() ? std::string(lbl->getID()) : fmt::format("page-lbl-{}", idxLbl);
+                        lbl->setUserObject(PAGE_SLOT_KEY, CCString::create(suffix));
+                    }
+                    ++idxLbl;
+
+                    std::string disp = "Level Label";
+                    if (suffix == "normal-mode-lbl") disp = "Normal Mode Text";
+                    else if (suffix == "practice-mode-lbl") disp = "Practice Mode Text";
+                    else if (suffix == "orbs-lbl") disp = "Mana Orbs Text";
+                    else if (auto s = lbl->getString(); s && s[0] != '\0') {
+                        std::string str(s);
+                        disp = str.size() > 18 ? str.substr(0, 18) : str;
+                    }
+
+                    addPageNode(lbl, suffix, disp);
+                    seenPageNodes[lbl] = true;
+                }
+                continue;
+            }
+            if (auto spr = typeinfo_cast<CCSprite*>(ch)) {
+                if (!seenPageNodes[spr]) {
+                    auto sz = spr->getContentSize();
+                    float scaledW = sz.width * std::abs(spr->getScaleX());
+                    float scaledH = sz.height * std::abs(spr->getScaleY());
+                    if (scaledW > 4.f && scaledW < 120.f && scaledH > 4.f && scaledH < 90.f) {
+                        std::string suffix;
+                        if (auto tagged = typeinfo_cast<CCString*>(spr->getUserObject(PAGE_SLOT_KEY))) {
+                            suffix = tagged->m_sString;
+                        } else {
+                            suffix = !spr->getID().empty() ? std::string(spr->getID()) : fmt::format("page-spr-{}", idxSpr);
+                            spr->setUserObject(PAGE_SLOT_KEY, CCString::create(suffix));
+                        }
+                        ++idxSpr;
+                        addPageNode(spr, suffix, prettifyName(suffix));
+                        seenPageNodes[spr] = true;
+                    }
+                }
+                continue;
+            }
+            if (ch == page->m_levelDisplay) {
+                self(ch, depth + 1, self);
+            }
+        }
+    };
+    scanPageSubtree(page, 0, scanPageSubtree);
+
+    return targets;
+}
+
+void UiOverrideManager::cleanupRecycledLevelPage(LevelPage* page) {
+    if (!page) return;
+
+    auto cleanNode = [&](CCNode* n) {
+        if (!n || isQuickUiInternalNode(n)) return;
+        if (n->getUserObject(ORIGINAL_STATE_KEY) || n->getChildByID(CUSTOM_SPRITE_ID) || n->getChildByID(CUSTOM_TEXT_ID)) {
+            EditableTarget dummy;
+            dummy.node = n;
+            dummy.isBackground = false;
+            restoreTarget(dummy);
+            n->setUserObject(ORIGINAL_STATE_KEY, nullptr);
+        }
+    };
+
+    cleanNode(page->m_difficultySprite);
+    cleanNode(page->m_nameLabel);
+    cleanNode(page->m_starsSprite);
+    cleanNode(page->m_starsLabel);
+    cleanNode(page->m_normalProgressBar);
+    cleanNode(page->m_normalProgressLabel);
+    cleanNode(page->m_practiceProgressBar);
+    cleanNode(page->m_practiceProgressLabel);
+
+    if (page->m_coins) {
+        for (auto obj : CCArrayExt<CCObject*>(page->m_coins)) {
+            cleanNode(typeinfo_cast<CCNode*>(obj));
+        }
+    }
+
+    auto walkClean = [&](CCNode* parent, int depth, auto&& self) -> void {
+        if (!parent || depth > 2) return;
+        auto kids = parent->getChildren();
+        if (!kids) return;
+        for (auto ch : CCArrayExt<CCNode*>(kids)) {
+            if (!ch || isQuickUiInternalNode(ch)) continue;
+            if (typeinfo_cast<CCMenu*>(ch)) continue;
+            cleanNode(ch);
+            if (ch == page->m_levelDisplay) {
+                self(ch, depth + 1, self);
+            }
+        }
+    };
+    walkClean(page, 0, walkClean);
+}
+
+void UiOverrideManager::applyOverridesForLevelPage(LevelPage* page, CCNode* container) {
+    if (!page || !page->m_level) return;
+    auto targets = discoverLevelPageTargets(page, container, "LevelSelectLayer");
+    for (auto const& t : targets) {
+        if (hasOverride(t.key)) {
+            applyOverrideToTarget(t);
+        }
+    }
 }
 
 } // namespace quickui

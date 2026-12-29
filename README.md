@@ -2,6 +2,12 @@
 
 The ultimate in-game **Geometry Dash UI, Menu & Custom Texture Pack Studio** for **Geode (v6.2.0+ / GD 2.2091)**! Customize almost every screen in the game, edit any logo or text, replace difficulty faces/coins/sprites globally, upload custom `.ttf`/`.otf` fonts and `.mp3`/Jukebox music, build per-level texture packs, and save/sync your entire setup across devices—all right inside Geometry Dash.
 
+## What's New in v3.2.0
+
+- **Add Custom Levels to Main RobTop Levels (`+ Create New` Slot)**: Adds an extra **`Create New`** card in the Main Levels carousel! Tap it to pick **any** online or local GD level (via GD's Online/Search checkmark picker OR 1-tap from your Saved/My Levels)—automatically syncing its **name, difficulty face (including Easy–Extreme Demon!), stars, coins, Normal %, Practice %, and background color**, and launching directly into the level!
+- **Hide Official Main Levels & Build Your Own Main List (`Global -> Levels -> Main Levels List`)**: Toggle **Hide / Show** on any of the 22 official RobTop levels, The Tower, or Coming Soon (or tap **Hide All RobTop** / **Show All RobTop**), reorder or remove your custom main levels, and toggle the **Create New** slot!
+- **Permanent `LevelSelectLayer` Edit Persistence Fix**: Fixed edits on `LevelSelectLayer` resetting when swiping to another level or backing out—recycled `LevelPage`s now cleanly restore and re-apply every saved override automatically!
+
 ## What's New in v3.1.0
 
 - **Edit ANY Text in the Game (`Global -> Text` tab)**: Replace **any** label text globally—rename **Bloodbath**, **Stereo Madness**, or any RobTop/online level, change **Normal Mode** and **Practice Mode** labels, change **100%** percentages, or rewrite anything else anywhere in Geometry Dash!
