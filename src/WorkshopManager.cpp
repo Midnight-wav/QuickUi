@@ -40,18 +40,86 @@ std::string formatSizeText(uint64_t bytes) {
     return fmt::format("{:.2f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
 }
 
+std::string formatCompactPoints(int pts) {
+    if (pts < 0) pts = 0;
+    if (pts < 10000) return fmt::format("{}", pts);
+    if (pts < 1000000) {
+        double k = static_cast<double>(pts) / 1000.0;
+        return (k >= 100.0) ? fmt::format("{:.0f}K", k) : fmt::format("{:.1f}K", k);
+    }
+    double m = static_cast<double>(pts) / 1000000.0;
+    return (m >= 100.0) ? fmt::format("{:.0f}M", m) : fmt::format("{:.1f}M", m);
+}
+
+void layoutWorkshopStatBadge(
+    CCMenuItemSpriteExtra* statBtn,
+    CCNode* badgeNode,
+    CCLabelBMFont* countLbl,
+    CCSprite* iconSpr,
+    CCMenu* statsMenu,
+    int pts
+) {
+    if (!badgeNode || !countLbl) return;
+
+    countLbl->setString(formatCompactPoints(pts).c_str());
+    // Clamp label width strictly so even large numbers shrink cleanly instead of overlapping!
+    countLbl->limitLabelWidth(38.f, 0.54f, 0.20f);
+
+    float lblW = std::clamp(countLbl->getScaledContentSize().width, 10.f, 38.f);
+    float iconW = iconSpr ? iconSpr->getScaledContentSize().width : 18.f;
+    float totalW = lblW + iconW + 6.f;
+    float totalH = 22.f;
+
+    badgeNode->setContentSize({ totalW, totalH });
+    countLbl->setAnchorPoint({ 0.f, 0.5f });
+    countLbl->setPosition({ 1.f, totalH / 2.f });
+
+    if (iconSpr) {
+        iconSpr->setAnchorPoint({ 0.5f, 0.5f });
+        iconSpr->setPosition({ lblW + 4.f + iconW * 0.5f, totalH / 2.f });
+    }
+
+    if (statBtn) {
+        statBtn->setContentSize({ totalW, totalH });
+        badgeNode->setPosition({ totalW / 2.f, totalH / 2.f });
+    }
+
+    if (statsMenu) {
+        if (auto axisLayout = typeinfo_cast<AxisLayout*>(statsMenu->getLayout())) {
+            axisLayout->setAutoScale(true);
+        }
+        statsMenu->updateLayout();
+    }
+}
+
 // Helper node attached to ProfilePage so async HTTP cancels cleanly if ProfilePage closes!
 class WorkshopProfileFetcher : public CCNode {
 public:
     static WorkshopProfileFetcher* create(
         int accountId,
         std::string username,
+        CCMenuItemSpriteExtra* statBtn,
+        CCNode* badgeNode,
         CCLabelBMFont* countLabel,
+        CCSprite* iconSpr,
+        CCMenu* statsMenu,
         std::shared_ptr<int> pointsOut,
+        std::shared_ptr<int> publishedOut,
         std::shared_ptr<int> downloadsOut
     ) {
         auto ret = new WorkshopProfileFetcher();
-        if (ret && ret->init(accountId, std::move(username), countLabel, std::move(pointsOut), std::move(downloadsOut))) {
+        if (ret && ret->init(
+            accountId,
+            std::move(username),
+            statBtn,
+            badgeNode,
+            countLabel,
+            iconSpr,
+            statsMenu,
+            std::move(pointsOut),
+            std::move(publishedOut),
+            std::move(downloadsOut)
+        )) {
             ret->autorelease();
             return ret;
         }
@@ -63,16 +131,26 @@ protected:
     bool init(
         int accountId,
         std::string username,
+        CCMenuItemSpriteExtra* statBtn,
+        CCNode* badgeNode,
         CCLabelBMFont* countLabel,
+        CCSprite* iconSpr,
+        CCMenu* statsMenu,
         std::shared_ptr<int> pointsOut,
+        std::shared_ptr<int> publishedOut,
         std::shared_ptr<int> downloadsOut
     ) {
         if (!CCNode::init()) return false;
         this->setID(WORKSHOP_PROFILE_FETCHER_ID);
         m_accountId = accountId;
         m_username = std::move(username);
+        m_statBtn = statBtn;
+        m_badgeNode = badgeNode;
         m_label = countLabel;
+        m_iconSpr = iconSpr;
+        m_statsMenu = statsMenu;
         m_pointsOut = std::move(pointsOut);
+        m_publishedOut = std::move(publishedOut);
         m_downloadsOut = std::move(downloadsOut);
 
         auto req = web::WebRequest()
@@ -88,27 +166,27 @@ protected:
             auto const& j = jsonRes.unwrap();
             int pts = static_cast<int>(j["workshopPoints"].asInt().unwrapOr(0));
             int dls = static_cast<int>(j["totalDownloads"].asInt().unwrapOr(0));
+            int pub = static_cast<int>(j["publishedCount"].asInt().unwrapOr(std::max(0, pts - dls)));
 
             WorkshopManager::get().setCachedPoints(m_accountId, m_username, pts);
             if (m_pointsOut) *m_pointsOut = pts;
+            if (m_publishedOut) *m_publishedOut = pub;
             if (m_downloadsOut) *m_downloadsOut = dls;
 
-            if (m_label) {
-                m_label->setString(fmt::format("{}", pts).c_str());
-                if (auto parent = m_label->getParent()) {
-                    if (auto grand = parent->getParent()) {
-                        grand->updateLayout();
-                    }
-                }
-            }
+            layoutWorkshopStatBadge(m_statBtn, m_badgeNode, m_label, m_iconSpr, m_statsMenu, pts);
         });
         return true;
     }
 
     int m_accountId = 0;
     std::string m_username;
+    Ref<CCMenuItemSpriteExtra> m_statBtn;
+    Ref<CCNode> m_badgeNode;
     Ref<CCLabelBMFont> m_label;
+    Ref<CCSprite> m_iconSpr;
+    Ref<CCMenu> m_statsMenu;
     std::shared_ptr<int> m_pointsOut;
+    std::shared_ptr<int> m_publishedOut;
     std::shared_ptr<int> m_downloadsOut;
     geode::async::TaskHolder<web::WebResponse> m_task;
 };
@@ -191,11 +269,11 @@ void WorkshopManager::attachProfilePointsCounter(ProfilePage* page, GJUserScore*
 
     int cachedPts = WorkshopManager::get().getCachedPoints(accountId, username);
     auto pointsShared = std::make_shared<int>(cachedPts);
+    auto publishedShared = std::make_shared<int>(0);
     auto downloadsShared = std::make_shared<int>(0);
 
     // Build an authentic GD-style stat badge: [Number] [Paintbrush Icon]
-    auto countLbl = CCLabelBMFont::create(fmt::format("{}", cachedPts).c_str(), "bigFont.fnt");
-    countLbl->setScale(0.56f);
+    auto countLbl = CCLabelBMFont::create(formatCompactPoints(cachedPts).c_str(), "bigFont.fnt");
     countLbl->setColor({ 130, 245, 255 });
 
     CCSprite* iconSpr = CCSprite::create("paintbrush.png"_spr);
@@ -203,33 +281,22 @@ void WorkshopManager::attachProfilePointsCounter(ProfilePage* page, GJUserScore*
         iconSpr = CCSprite::createWithSpriteFrameName("GJ_hammerIcon_001.png");
     }
     if (iconSpr) {
-        limitNodeSize(iconSpr, { 21.f, 21.f }, 1.f, 0.1f);
+        limitNodeSize(iconSpr, { 19.f, 19.f }, 1.f, 0.1f);
     }
 
-    // Wrap label + icon into a compact clickable button container
     auto badgeNode = CCNode::create();
-    float lblW = std::max(14.f, countLbl->getScaledContentSize().width);
-    float iconW = iconSpr ? iconSpr->getScaledContentSize().width : 18.f;
-    float totalW = lblW + iconW + 6.f;
-    float totalH = 24.f;
-    badgeNode->setContentSize({ totalW, totalH });
     badgeNode->setAnchorPoint({ 0.5f, 0.5f });
-
-    countLbl->setAnchorPoint({ 0.f, 0.5f });
-    countLbl->setPosition({ 2.f, totalH / 2.f });
     badgeNode->addChild(countLbl, 2);
-
     if (iconSpr) {
-        iconSpr->setAnchorPoint({ 0.5f, 0.5f });
-        iconSpr->setPosition({ lblW + 4.f + iconW * 0.5f, totalH / 2.f });
         badgeNode->addChild(iconSpr, 2);
     }
 
     std::string userCopy = username;
     auto statBtn = CCMenuItemExt::createSpriteExtra(
         badgeNode,
-        [userCopy, pointsShared, downloadsShared](CCMenuItemSpriteExtra*) {
+        [userCopy, pointsShared, publishedShared, downloadsShared](CCMenuItemSpriteExtra*) {
             int pts = pointsShared ? *pointsShared : 0;
+            int pub = publishedShared ? *publishedShared : 0;
             int dls = downloadsShared ? *downloadsShared : 0;
             FLAlertLayer::create(
                 "Workshop Points",
@@ -237,11 +304,11 @@ void WorkshopManager::attachProfilePointsCounter(ProfilePage* page, GJUserScore*
                     "<cy>{}</c> has <cg>{}</c> Workshop Point{}!\n\n"
                     "<cl>Published Texture Packs:</c> {}\n"
                     "<cl>Total Community Downloads:</c> {}\n\n"
-                    "<cj>Upload your own .qui Texture Packs in QuickUi -> Global -> Sync to earn Workshop Points!</c>",
+                    "<cj>Earn +1 Workshop Point for every pack you publish AND +1 for every download your packs get!</c>",
                     userCopy,
                     pts,
                     pts == 1 ? "" : "s",
-                    pts,
+                    pub,
                     dls
                 ),
                 "OK"
@@ -252,9 +319,7 @@ void WorkshopManager::attachProfilePointsCounter(ProfilePage* page, GJUserScore*
 
     if (statsMenu) {
         statsMenu->addChild(statBtn);
-        statsMenu->updateLayout();
     } else {
-        // Safe fallback if stats-menu isn't present
         auto fallbackMenu = CCMenu::create();
         fallbackMenu->setID(WORKSHOP_PROFILE_NODE_ID);
         fallbackMenu->setPosition({ page->m_mainLayer->getContentSize().width / 2.f + 165.f, page->m_mainLayer->getContentSize().height - 62.f });
@@ -263,8 +328,21 @@ void WorkshopManager::attachProfilePointsCounter(ProfilePage* page, GJUserScore*
         page->m_mainLayer->addChild(fallbackMenu, 10);
     }
 
+    layoutWorkshopStatBadge(statBtn, badgeNode, countLbl, iconSpr, statsMenu, cachedPts);
+
     // Spawn live async fetch attached to m_mainLayer
-    if (auto fetcher = WorkshopProfileFetcher::create(accountId, username, countLbl, pointsShared, downloadsShared)) {
+    if (auto fetcher = WorkshopProfileFetcher::create(
+        accountId,
+        username,
+        statBtn,
+        badgeNode,
+        countLbl,
+        iconSpr,
+        statsMenu,
+        pointsShared,
+        publishedShared,
+        downloadsShared
+    )) {
         page->m_mainLayer->addChild(fetcher);
     }
 }

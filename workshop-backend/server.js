@@ -201,17 +201,23 @@ app.post('/api/workshop/publish', async (req, res) => {
       await batch.commit();
     }
 
-    // Increment author's Workshop Points atomically!
+    // Increment author's Workshop Points & Published Count atomically!
     const userRef = db.collection(USERS_COL).doc(userKey);
     const workshopPoints = await db.runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
       const prevPoints = snap.exists ? (Number(snap.data().workshopPoints) || 0) : 0;
+      const prevPublished = snap.exists
+        ? (snap.data().publishedCount !== undefined
+            ? (Number(snap.data().publishedCount) || 0)
+            : Math.max(0, prevPoints - (Number(snap.data().totalDownloads) || 0)))
+        : 0;
       const prevDownloads = snap.exists ? (Number(snap.data().totalDownloads) || 0) : 0;
       const nextPoints = prevPoints + 1;
       tx.set(userRef, {
         accountId: accId,
         username: cleanAuthor,
         workshopPoints: nextPoints,
+        publishedCount: prevPublished + 1,
         totalDownloads: prevDownloads,
         updatedAt: Date.now()
       }, { merge: true });
@@ -285,7 +291,7 @@ app.get('/api/workshop/list', async (req, res) => {
 });
 
 // ============================================================================
-// 4. Download a .qui Pack from Workshop (+ Increment Download Count)
+// 4. Download a .qui Pack from Workshop (+1 Download & +1 Author Workshop Point!)
 // ============================================================================
 
 app.get('/api/workshop/download/:packId', async (req, res) => {
@@ -311,17 +317,37 @@ app.get('/api/workshop/download/:packId', async (req, res) => {
       return res.status(404).json({ ok: false, error: 'Pack archive data missing.' });
     }
 
-    // Increment downloads asynchronously (non-blocking)
-    packRef.update({ downloads: (Number(packData.downloads) || 0) + 1 }).catch(() => {});
-    if (packData.authorUserKey) {
-      const uRef = db.collection(USERS_COL).doc(packData.authorUserKey);
-      db.runTransaction(async (tx) => {
-        const uSnap = await tx.get(uRef);
-        if (uSnap.exists) {
-          tx.update(uRef, { totalDownloads: (Number(uSnap.data().totalDownloads) || 0) + 1 });
-        }
-      }).catch(() => {});
-    }
+    // Increment pack downloads AND award the creator +1 Workshop Point atomically!
+    const packUpdate = db.runTransaction(async (tx) => {
+      const snap = await tx.get(packRef);
+      if (snap.exists) {
+        tx.update(packRef, { downloads: (Number(snap.data().downloads) || 0) + 1 });
+      }
+    }).catch(() => {});
+
+    const authorUpdate = packData.authorUserKey
+      ? db.runTransaction(async (tx) => {
+          const uRef = db.collection(USERS_COL).doc(packData.authorUserKey);
+          const uSnap = await tx.get(uRef);
+          const prevPoints = uSnap.exists ? (Number(uSnap.data().workshopPoints) || 0) : 0;
+          const prevDownloads = uSnap.exists ? (Number(uSnap.data().totalDownloads) || 0) : 0;
+          const prevPublished = uSnap.exists
+            ? (uSnap.data().publishedCount !== undefined
+                ? (Number(uSnap.data().publishedCount) || 0)
+                : Math.max(1, prevPoints - prevDownloads))
+            : 1;
+          tx.set(uRef, {
+            accountId: Number(packData.authorAccountId) || 0,
+            username: packData.authorName || 'Player',
+            workshopPoints: prevPoints + 1,
+            publishedCount: prevPublished,
+            totalDownloads: prevDownloads + 1,
+            updatedAt: Date.now()
+          }, { merge: true });
+        }).catch(() => {})
+      : Promise.resolve();
+
+    await Promise.all([packUpdate, authorUpdate]);
 
     const bin = Buffer.from(fullBase64, 'base64');
     res.setHeader('Content-Type', 'application/octet-stream');
@@ -345,30 +371,35 @@ app.get('/api/workshop/profile', async (req, res) => {
 
     let points = 0;
     let totalDownloads = 0;
+    let publishedCount = 0;
+
+    const readUserDoc = (d) => {
+      if (!d) return;
+      points = Number(d.workshopPoints) || 0;
+      totalDownloads = Number(d.totalDownloads) || 0;
+      publishedCount = d.publishedCount !== undefined
+        ? (Number(d.publishedCount) || 0)
+        : Math.max(0, points - totalDownloads);
+    };
 
     if (accountId > 0) {
       const snap = await db.collection(USERS_COL).doc(`acc_${accountId}`).get();
-      if (snap.exists) {
-        points = Number(snap.data().workshopPoints) || 0;
-        totalDownloads = Number(snap.data().totalDownloads) || 0;
-      }
+      if (snap.exists) readUserDoc(snap.data());
     }
     if (points === 0 && username) {
       const snap = await db.collection(USERS_COL).doc(makeUserKey(0, username)).get();
-      if (snap.exists) {
-        points = Number(snap.data().workshopPoints) || 0;
-        totalDownloads = Number(snap.data().totalDownloads) || 0;
-      }
+      if (snap.exists) readUserDoc(snap.data());
     }
 
     return res.json({
       ok: true,
       workshopPoints: points,
+      publishedCount,
       totalDownloads
     });
   } catch (err) {
     console.error('[profile] error:', err);
-    return res.status(500).json({ ok: false, workshopPoints: 0 });
+    return res.status(500).json({ ok: false, workshopPoints: 0, publishedCount: 0, totalDownloads: 0 });
   }
 });
 
