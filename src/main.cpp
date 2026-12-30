@@ -296,74 +296,6 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         bottomMenu->updateLayout();
     }
 
-    // 1b. Add a 1-tap "Workshop" button directly on the Home Screen (right-side-menu below Daily!)
-    if (auto rightMenu = layer->getChildByID("right-side-menu")) {
-        auto wsCircle = CircleButtonSprite::createWithSprite(
-            "paintbrush.png"_spr,
-            0.84f,
-            CircleBaseColor::DarkPurple,
-            CircleBaseSize::Medium
-        );
-        if (wsCircle) {
-            auto wsTag = CCLabelBMFont::create("WORKSHOP", "goldFont.fnt");
-            wsTag->setScale(0.36f);
-            wsTag->setPosition({ wsCircle->getContentSize().width / 2.f, 4.f });
-            wsCircle->addChild(wsTag, 5);
-
-            auto wsBtn = CCMenuItemExt::createSpriteExtra(
-                wsCircle,
-                [safeLayer](CCMenuItemSpriteExtra*) {
-                    WorkshopBrowserPopup::create([safeLayer]() {
-                        if (safeLayer && safeLayer->getParent()) {
-                            UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
-                            CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
-                            if (!safeLayer->getChildByID(OVERLAY_ID)) {
-                                ScriptManager::get().resumeLayer(safeLayer, "MenuLayer");
-                            }
-                        }
-                    })->show();
-                }
-            );
-            wsBtn->setID("quickui.quickui/workshop-home-button");
-            rightMenu->addChild(wsBtn);
-
-            // 1c. Add a 1-tap "KEYS" (Keybinds Studio) button right below Workshop!
-            auto kbCircle = CircleButtonSprite::createWithSpriteFrameName(
-                "GJ_optionsBtn_001.png",
-                0.78f,
-                CircleBaseColor::Cyan,
-                CircleBaseSize::Medium
-            );
-            if (!kbCircle) {
-                kbCircle = CircleButtonSprite::createWithSprite(
-                    "paintbrush.png"_spr,
-                    0.82f,
-                    CircleBaseColor::Cyan,
-                    CircleBaseSize::Medium
-                );
-            }
-            if (kbCircle) {
-                auto kbTag = CCLabelBMFont::create("KEYS", "goldFont.fnt");
-                kbTag->setScale(0.42f);
-                kbTag->setPosition({ kbCircle->getContentSize().width / 2.f, 4.f });
-                kbCircle->addChild(kbTag, 5);
-
-                auto kbBtn = CCMenuItemExt::createSpriteExtra(
-                    kbCircle,
-                    [](CCMenuItemSpriteExtra*) {
-                        if (auto popup = KeybindsPopup::create()) {
-                            popup->show();
-                        }
-                    }
-                );
-                kbBtn->setID("quickui.quickui/keybinds-home-button");
-                rightMenu->addChild(kbBtn);
-            }
-
-            rightMenu->updateLayout();
-        }
-    }
-
     // 2. Now apply saved overrides & render custom elements
     UiOverrideManager::get().applyAllForLayer(layer, "MenuLayer");
     CustomContentManager::get().renderElementsForLayer(layer, "MenuLayer");
@@ -372,9 +304,6 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         if (safeLayer && safeLayer->getParent()) {
             if (auto bottomMenu = safeLayer->getChildByID("bottom-menu")) {
                 bottomMenu->updateLayout();
-            }
-            if (auto rightMenu = safeLayer->getChildByID("right-side-menu")) {
-                rightMenu->updateLayout();
             }
             UiOverrideManager::get().applyAllForLayer(safeLayer, "MenuLayer");
             CustomContentManager::get().renderElementsForLayer(safeLayer, "MenuLayer");
