@@ -36,50 +36,51 @@ bool LoadingScreenEditorLayer::init() {
     auto winSize = CCDirector::get()->getWinSize();
 
     // 1. Authentic LoadingLayer Background ("bg-texture")
-    auto bg = CCSprite::create("GJ_gradientBG.png");
+    auto bg = CCSprite::create("game_bg_01_001.png");
+    if (!bg) bg = CCSprite::create("GJ_gradientBG.png");
     if (bg) {
         bg->setID("bg-texture");
-        bg->setAnchorPoint({ 0.f, 0.f });
-        bg->setPosition({ -5.f, -5.f });
-        bg->setScaleX((winSize.width + 10.f) / bg->getContentSize().width);
-        bg->setScaleY((winSize.height + 10.f) / bg->getContentSize().height);
+        bg->setAnchorPoint({ 0.5f, 0.5f });
+        bg->setPosition(winSize / 2.f);
+        float scale = std::max(winSize.width / bg->getContentSize().width, winSize.height / bg->getContentSize().height);
+        bg->setScale(scale);
         bg->setColor({ 0, 102, 255 });
         this->addChild(bg, -10);
     }
 
-    // 2. Geometry Dash Logo ("gd-logo")
+    // 2. Geometry Dash Logo ("gd-logo") — matches real GD LoadingLayer center position
     if (auto gdLogo = CCSprite::createWithSpriteFrameName("GJ_logo_001.png")) {
         gdLogo->setID("gd-logo");
-        gdLogo->setPosition({ winSize.width / 2.f, winSize.height / 2.f + 22.f });
+        gdLogo->setPosition({ winSize.width / 2.f, winSize.height / 2.f + 16.f });
         this->addChild(gdLogo, 2);
     }
 
-    // 3. RobTop Games Logo ("robtop-logo")
+    // 3. RobTop Games Logo ("robtop-logo") — matches real GD LoadingLayer top-center position
     if (auto rtLogo = CCSprite::createWithSpriteFrameName("RobTopLogoBig_001.png")) {
         rtLogo->setID("robtop-logo");
-        rtLogo->setPosition({ winSize.width / 2.f, winSize.height / 2.f + 92.f });
+        rtLogo->setPosition({ winSize.width / 2.f, winSize.height / 2.f + 84.f });
         rtLogo->setScale(0.85f);
         this->addChild(rtLogo, 2);
     }
 
-    // 4. Cocos2d & FMOD logos (if present in game sheets)
+    // 4. Cocos2d & FMOD logos — matches real GD LoadingLayer (both stacked on bottom-right!)
     if (auto cocosLogo = CCSprite::createWithSpriteFrameName("cocos2DxLogo.png")) {
         cocosLogo->setID("cocos2d-logo");
-        cocosLogo->setPosition({ 54.f, 24.f });
-        cocosLogo->setScale(0.65f);
+        cocosLogo->setPosition({ winSize.width - 44.f, 34.f });
+        cocosLogo->setScale(0.60f);
         this->addChild(cocosLogo, 2);
     }
     if (auto fmodLogo = CCSprite::createWithSpriteFrameName("fmodLogo.png")) {
         fmodLogo->setID("fmod-logo");
-        fmodLogo->setPosition({ winSize.width - 54.f, 24.f });
-        fmodLogo->setScale(0.65f);
+        fmodLogo->setPosition({ winSize.width - 44.f, 13.f });
+        fmodLogo->setScale(0.60f);
         this->addChild(fmodLogo, 2);
     }
 
-    // 5. Loading Progress Bar ("progress-slider")
+    // 5. Loading Progress Bar ("progress-slider") — matches real GD LoadingLayer position
     if (auto groove = CCSprite::create("slidergroove_02.png")) {
         groove->setID("progress-slider");
-        groove->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 48.f });
+        groove->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 40.f });
         if (auto bar = CCSprite::create("sliderBar.png")) {
             bar->setAnchorPoint({ 0.f, 0.5f });
             bar->setPosition({ 2.f, groove->getContentSize().height / 2.f });
@@ -91,12 +92,12 @@ bool LoadingScreenEditorLayer::init() {
         this->addChild(groove, 2);
     }
 
-    // 6. Loading Text ("loading-text")
+    // 6. Loading Text ("loading-text") — matches real GD LoadingLayer position
     auto loadingTxt = CCLabelBMFont::create("Loading resources...", "goldFont.fnt");
     if (loadingTxt) {
         loadingTxt->setID("loading-text");
         loadingTxt->setScale(0.65f);
-        loadingTxt->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 82.f });
+        loadingTxt->setPosition({ winSize.width / 2.f, winSize.height / 2.f - 76.f });
         this->addChild(loadingTxt, 2);
     }
 
