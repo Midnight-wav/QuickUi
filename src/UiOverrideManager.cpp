@@ -1690,6 +1690,23 @@ void UiOverrideManager::enforceLevelSelectGround(LevelSelectLayer* levelSelectLa
 void UiOverrideManager::applyLoadingLayerOverrides(CCLayer* loadingLayer) {
     if (!loadingLayer) return;
 
+    // Align customized corner logos on the real LoadingLayer to match LoadingScreenEditorLayer
+    // (vanilla GD stacks both cocos2d-logo and fmod-logo on top of each other in the bottom-right,
+    // which caused a customized bottom-left cocos2d-logo image to jump onto the right corner!)
+    auto winSize = CCDirector::get()->getWinSize();
+    if (auto ov = getOverride("LoadingLayer::cocos2d-logo"); ov && ov->isActive()) {
+        if (auto cocosLogo = loadingLayer->getChildByID("cocos2d-logo")) {
+            cocosLogo->setAnchorPoint({ 0.5f, 0.5f });
+            cocosLogo->setPosition({ 54.f, 24.f });
+        }
+    }
+    if (auto ov = getOverride("LoadingLayer::fmod-logo"); ov && ov->isActive()) {
+        if (auto fmodLogo = loadingLayer->getChildByID("fmod-logo")) {
+            fmodLogo->setAnchorPoint({ 0.5f, 0.5f });
+            fmodLogo->setPosition({ winSize.width - 54.f, 24.f });
+        }
+    }
+
     // Apply all standard LoadingLayer overrides (bg-texture, gd-logo, robtop-logo, cocos2d-logo, fmod-logo, loading-text, progress-slider)
     applyAllForLayer(loadingLayer, "LoadingLayer");
 

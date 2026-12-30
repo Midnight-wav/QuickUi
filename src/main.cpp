@@ -5,6 +5,7 @@
 #include "QuickUiOverlay.hpp"
 #include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
+#include "UpdateChecker.hpp"
 #include "WorkshopManager.hpp"
 
 #include <Geode/Geode.hpp>
@@ -355,6 +356,9 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
             }
         });
     }
+
+    // Check GitHub once per launch for newer QuickUi updates
+    UpdateChecker::get().checkOnStartup();
 }
 
 void attachQuickUiToContainer(CCNode* container, std::string const& layerName, bool isPopup = false) {

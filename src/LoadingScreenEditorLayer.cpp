@@ -63,17 +63,17 @@ bool LoadingScreenEditorLayer::init() {
         this->addChild(rtLogo, 2);
     }
 
-    // 4. Cocos2d & FMOD logos — matches real GD LoadingLayer (both stacked on bottom-right!)
+    // 4. Cocos2d (bottom-left) & FMOD (bottom-right) logos — matched identically on real LoadingLayer when customized!
     if (auto cocosLogo = CCSprite::createWithSpriteFrameName("cocos2DxLogo.png")) {
         cocosLogo->setID("cocos2d-logo");
-        cocosLogo->setPosition({ winSize.width - 44.f, 34.f });
-        cocosLogo->setScale(0.60f);
+        cocosLogo->setPosition({ 54.f, 24.f });
+        cocosLogo->setScale(0.65f);
         this->addChild(cocosLogo, 2);
     }
     if (auto fmodLogo = CCSprite::createWithSpriteFrameName("fmodLogo.png")) {
         fmodLogo->setID("fmod-logo");
-        fmodLogo->setPosition({ winSize.width - 44.f, 13.f });
-        fmodLogo->setScale(0.60f);
+        fmodLogo->setPosition({ winSize.width - 54.f, 24.f });
+        fmodLogo->setScale(0.65f);
         this->addChild(fmodLogo, 2);
     }
 
