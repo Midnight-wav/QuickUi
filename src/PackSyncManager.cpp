@@ -2,6 +2,7 @@
 #include "PackSyncManager.hpp"
 #include "CustomContentManager.hpp"
 #include "GlobalStudioManager.hpp"
+#include "KeybindManager.hpp"
 #include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
 
@@ -80,11 +81,12 @@ void clearAssetDir(asp::fs::Path const& dir) {
 
 matjson::Value buildCompactConfigSnapshot() {
     matjson::Value snap = matjson::Value::object();
-    snap["version"] = 4;
+    snap["version"] = 5;
     snap["overrides"] = UiOverrideManager::get().toJson();
     snap["customContent"] = CustomContentManager::get().toJson();
     snap["globalStudio"] = GlobalStudioManager::get().toJson();
     snap["scripts"] = ScriptManager::get().toJson();
+    snap["keybinds"] = KeybindManager::get().toJson();
     return snap;
 }
 
@@ -106,6 +108,10 @@ void applyCompactConfigSnapshot(matjson::Value const& snap) {
     if (snap.contains("scripts") && snap["scripts"].isObject()) {
         ScriptManager::get().fromJson(snap["scripts"]);
         ScriptManager::get().save();
+    }
+    if (snap.contains("keybinds") && snap["keybinds"].isObject()) {
+        KeybindManager::get().fromJson(snap["keybinds"]);
+        KeybindManager::get().save();
     }
 }
 
@@ -144,6 +150,7 @@ void PackSyncManager::reloadAllManagers() {
     GlobalStudioManager::get().reloadFromDisk();
     GlobalStudioManager::get().clearSpriteFrameCache();
     ScriptManager::get().reloadFromDisk();
+    KeybindManager::get().reloadFromDisk();
 }
 
 namespace {
@@ -348,6 +355,7 @@ Result<> PackSyncManager::exportPackToPath(asp::fs::Path const& destPath, std::s
     (void)zip.add("custom_content.json", CustomContentManager::get().toJson().dump(2));
     (void)zip.add("global_config.json", GlobalStudioManager::get().toJson().dump(2));
     (void)zip.add("script_config.json", ScriptManager::get().toJson().dump(2));
+    (void)zip.add("keybinds.json", KeybindManager::get().toJson().dump(2));
 
     // All binary asset directories (images, global sprites, custom fonts, custom audio, level assets)
     auto saveDir = Mod::get()->getSaveDir();

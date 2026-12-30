@@ -8,10 +8,10 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v5.2.4",
+	"version": "v5.3.0",
 	"early-load": true,
 	"developer": "Midnight.wav",
-	"description": "Ultimate in-game Geometry Dash UI, Texture Pack Workshop, Visual Code & Scratch Block Studio: export/load .qui packs, browse & publish on the live Multiplayer Texture Pack Workshop with automated NSFW/slur scanning, earn Profile Workshop Points, add custom main levels with real Demon ratings, and script animations with Scratch blocks!",
+	"description": "Ultimate in-game Geometry Dash UI, Keybinds Studio, Texture Pack Workshop & Scratch Block Studio: bind keys to open any level, chest, comments, auto-like/dislike, or GD/QuickUi menu, export/load .qui packs, publish on the live Workshop, and script UI animations!",
 	"tags": [
 		"customization",
 		"interface",

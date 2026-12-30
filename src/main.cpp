@@ -2,6 +2,8 @@
 #include "CustomContentManager.hpp"
 #include "GlobalStudioManager.hpp"
 #include "GlobalStudioPopups.hpp"
+#include "KeybindManager.hpp"
+#include "KeybindPopups.hpp"
 #include "QuickUiOverlay.hpp"
 #include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
@@ -20,6 +22,7 @@
 #include <Geode/binding/LevelDownloadDelegate.hpp>
 #include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/modify/BoomScrollLayer.hpp>
+#include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/modify/CCLabelBMFont.hpp>
 #include <Geode/modify/CCMenuItem.hpp>
 #include <Geode/modify/CCSpriteFrameCache.hpp>
@@ -323,6 +326,40 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
             );
             wsBtn->setID("quickui.quickui/workshop-home-button");
             rightMenu->addChild(wsBtn);
+
+            // 1c. Add a 1-tap "KEYS" (Keybinds Studio) button right below Workshop!
+            auto kbCircle = CircleButtonSprite::createWithSpriteFrameName(
+                "GJ_optionsBtn_001.png",
+                0.78f,
+                CircleBaseColor::Cyan,
+                CircleBaseSize::Medium
+            );
+            if (!kbCircle) {
+                kbCircle = CircleButtonSprite::createWithSprite(
+                    "paintbrush.png"_spr,
+                    0.82f,
+                    CircleBaseColor::Cyan,
+                    CircleBaseSize::Medium
+                );
+            }
+            if (kbCircle) {
+                auto kbTag = CCLabelBMFont::create("KEYS", "goldFont.fnt");
+                kbTag->setScale(0.42f);
+                kbTag->setPosition({ kbCircle->getContentSize().width / 2.f, 4.f });
+                kbCircle->addChild(kbTag, 5);
+
+                auto kbBtn = CCMenuItemExt::createSpriteExtra(
+                    kbCircle,
+                    [](CCMenuItemSpriteExtra*) {
+                        if (auto popup = KeybindsPopup::create()) {
+                            popup->show();
+                        }
+                    }
+                );
+                kbBtn->setID("quickui.quickui/keybinds-home-button");
+                rightMenu->addChild(kbBtn);
+            }
+
             rightMenu->updateLayout();
         }
     }
@@ -356,6 +393,31 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
             }
         });
     }
+
+    // Register Toggle Edit Mode handler for QuickUi Keybinds
+    KeybindManager::get().setToggleEditModeCallback([]() -> bool {
+        auto scene = CCDirector::get()->getRunningScene();
+        if (!scene) return false;
+        auto findBtn = [](CCNode* node, auto&& self) -> CCMenuItemSpriteExtra* {
+            if (!node) return nullptr;
+            if (node->getID() == TOGGLE_BTN_ID) {
+                return typeinfo_cast<CCMenuItemSpriteExtra*>(node);
+            }
+            if (auto children = node->getChildren()) {
+                for (int i = static_cast<int>(children->count()) - 1; i >= 0; --i) {
+                    if (auto c = static_cast<CCNode*>(children->objectAtIndex(i))) {
+                        if (auto hit = self(c, self)) return hit;
+                    }
+                }
+            }
+            return nullptr;
+        };
+        if (auto btn = findBtn(scene, findBtn)) {
+            btn->activate();
+            return true;
+        }
+        return false;
+    });
 
     // Check GitHub once per launch for newer QuickUi updates
     UpdateChecker::get().checkOnStartup();
@@ -1477,5 +1539,23 @@ class $modify(QuickUiScriptMenuItem, CCMenuItem) {
     void activate() {
         ScriptManager::get().notifyNodeClicked(this);
         CCMenuItem::activate();
+    }
+};
+
+class $modify(QuickUiKeyboardDispatcher, CCKeyboardDispatcher) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPre("cocos2d::CCKeyboardDispatcher::dispatchKeyboardMSG", Priority::First);
+    }
+
+    bool dispatchKeyboardMSG(enumKeyCodes key, bool isKeyDown, bool isKeyRepeat, double timestamp) {
+        if (isKeyDown && !isKeyRepeat) {
+            bool ctrl = this->getControlKeyPressed();
+            bool shift = this->getShiftKeyPressed();
+            bool alt = this->getAltKeyPressed();
+            if (KeybindManager::get().handleKeyEvent(key, isKeyDown, isKeyRepeat, ctrl, shift, alt)) {
+                return true;
+            }
+        }
+        return CCKeyboardDispatcher::dispatchKeyboardMSG(key, isKeyDown, isKeyRepeat, timestamp);
     }
 };

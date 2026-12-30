@@ -3,6 +3,7 @@
 #include "CustomContentManager.hpp"
 #include "CustomCreatorPopups.hpp"
 #include "GlobalStudioPopups.hpp"
+#include "KeybindPopups.hpp"
 #include "LoadingScreenEditorLayer.hpp"
 #include "QuickUiPopups.hpp"
 #include "WorkshopManager.hpp"
@@ -216,6 +217,13 @@ void QuickUiOverlay::buildToolbar() {
     auto wsBtn = CCMenuItemSpriteExtra::create(wsSpr, this, menu_selector(QuickUiOverlay::onOpenWorkshop));
     wsBtn->setID("quickui.quickui/workshop-btn");
     toolbarMenu->addChild(wsBtn);
+
+    // 4b. Direct "Keybinds" button (Custom Keybinds Studio for GD & QuickUi!)
+    auto kbSpr = ButtonSprite::create("Keybinds", "goldFont.fnt", "GJ_button_02.png", 0.7f);
+    kbSpr->setScale(0.52f);
+    auto kbBtn = CCMenuItemSpriteExtra::create(kbSpr, this, menu_selector(QuickUiOverlay::onOpenKeybinds));
+    kbBtn->setID("quickui.quickui/keybinds-btn");
+    toolbarMenu->addChild(kbBtn);
 
     // 5. "Loading Screen" button on Home Screen, OR "Level Pack" button on Level screens!
     if (isHome) {
@@ -482,6 +490,12 @@ void QuickUiOverlay::onOpenWorkshop(CCObject*) {
         }
         this->refresh();
     })) {
+        popup->show();
+    }
+}
+
+void QuickUiOverlay::onOpenKeybinds(CCObject*) {
+    if (auto popup = KeybindsPopup::create()) {
         popup->show();
     }
 }
