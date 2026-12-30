@@ -4,8 +4,10 @@
 
 #include <Geode/binding/BoomScrollLayer.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GJGroundLayer.hpp>
 #include <Geode/binding/LevelPage.hpp>
 #include <Geode/binding/LevelSelectLayer.hpp>
+#include <Geode/binding/LoadingLayer.hpp>
 #include <Geode/binding/MenuGameLayer.hpp>
 #include <Geode/binding/TextArea.hpp>
 #include <Geode/utils/file.hpp>
@@ -27,7 +29,27 @@ constexpr auto ORIGINAL_STATE_KEY = "quickui.quickui/original-state";
 constexpr auto CUSTOM_SPRITE_ID = "quickui.quickui/custom-sprite";
 constexpr auto CUSTOM_TEXT_ID = "quickui.quickui/custom-text-label";
 constexpr auto CUSTOM_BG_ID = "quickui.quickui/custom-bg";
+constexpr auto CUSTOM_GROUND_TILES_ID = "quickui.quickui/custom-ground-tiles";
+constexpr auto GROUND_STATE_KEY = "quickui.quickui/ground-state";
+constexpr auto GROUND_HIDDEN_KEY = "quickui.quickui/ground-hidden";
+constexpr auto GROUND_IMG_TAG_KEY = "quickui.quickui/ground-img-tag";
 constexpr auto QUICKUI_PREFIX = "quickui.quickui/";
+
+class QuickUiGroundState : public CCObject {
+public:
+    Ref<CCTexture2D> origG1Texture;
+    CCRect origG1Rect = CCRectZero;
+    bool origG1RectRotated = false;
+    CCSize origG1ContentSize = CCSizeZero;
+    bool origG2Visible = true;
+    bool origVisible = true;
+
+    static QuickUiGroundState* create() {
+        auto ret = new QuickUiGroundState();
+        ret->autorelease();
+        return ret;
+    }
+};
 
 struct VisualChildBackup {
     Ref<CCNode> node;
@@ -424,6 +446,74 @@ CCNode* createBackgroundPreview(CCSize const& maxBox, UiOverride const* ov) {
     return bg;
 }
 
+CCNode* createGroundPreview(CCSize const& maxBox, UiOverride const* ov) {
+    auto root = CCNode::create();
+    root->setAnchorPoint({ 0.5f, 0.5f });
+
+    float tileSz = std::min(maxBox.height * 0.92f, maxBox.width / 3.f);
+    tileSz = std::max(tileSz, 16.f);
+    int tiles = std::max(3, static_cast<int>(std::floor(maxBox.width / tileSz)));
+    float totalW = tileSz * static_cast<float>(tiles);
+    root->setContentSize({ totalW, tileSz });
+
+    if (ov && ov->hidden) {
+        auto lbl = CCLabelBMFont::create("GROUND HIDDEN", "goldFont.fnt");
+        lbl->limitLabelWidth(maxBox.width - 8.f, 0.45f, 0.15f);
+        lbl->setPosition({ totalW * 0.5f, tileSz * 0.5f });
+        root->addChild(lbl);
+        return root;
+    }
+
+    CCTexture2D* customTex = nullptr;
+    Ref<CCSprite> holderSpr;
+    if (ov && ov->mode == OverrideMode::CustomImage && !ov->customImageFile.empty()) {
+        auto imgPath = UiOverrideManager::get().getImagesDir() / ov->customImageFile;
+        holderSpr = UiOverrideManager::createSpriteFromImagePath(imgPath);
+        if (holderSpr) {
+            customTex = holderSpr->getTexture();
+        }
+    }
+
+    for (int i = 0; i < tiles; ++i) {
+        CCSprite* tile = nullptr;
+        if (customTex) {
+            auto imgSz = customTex->getContentSize();
+            CCRect srcRect(0.f, 0.f, imgSz.width, imgSz.height);
+            if (ov && ov->keepAspectRatio && imgSz.width > 0.f && imgSz.height > 0.f) {
+                float side = std::min(imgSz.width, imgSz.height);
+                srcRect = CCRect((imgSz.width - side) * 0.5f, (imgSz.height - side) * 0.5f, side, side);
+            }
+            tile = CCSprite::createWithTexture(customTex, srcRect);
+            if (tile) {
+                tile->setOpacity(ov ? ov->opacity : 255);
+            }
+        } else {
+            tile = CCSprite::create("groundSquare_01_001.png");
+            if (!tile) tile = CCSprite::create("GJ_gradientBG.png");
+            if (tile) {
+                if (ov && ov->mode == OverrideMode::Tint) {
+                    tile->setColor(ov->tintColor);
+                    tile->setOpacity(ov->opacity);
+                } else {
+                    tile->setColor({ 0, 102, 255 });
+                }
+            }
+        }
+        if (tile) {
+            auto cs = tile->getContentSize();
+            if (cs.width > 0.f && cs.height > 0.f) {
+                tile->setScaleX(tileSz / cs.width);
+                tile->setScaleY(tileSz / cs.height);
+            }
+            tile->setAnchorPoint({ 0.f, 0.f });
+            tile->setPosition({ static_cast<float>(i) * tileSz, 0.f });
+            root->addChild(tile);
+        }
+    }
+
+    return root;
+}
+
 } // namespace
 
 UiOverrideManager& UiOverrideManager::get() {
@@ -711,6 +801,9 @@ CCNode* UiOverrideManager::createPreviewNode(
     if (target.isBackground) {
         return createBackgroundPreview(maxBox, untintedOriginal ? nullptr : (ov ? &*ov : nullptr));
     }
+    if (target.isGround) {
+        return createGroundPreview(maxBox, untintedOriginal ? nullptr : (ov ? &*ov : nullptr));
+    }
 
     if (!target.node) return CCNode::create();
 
@@ -730,6 +823,13 @@ void UiOverrideManager::applyTintToPreview(CCNode* node, ccColor3B color, uint8_
 void UiOverrideManager::restoreTarget(EditableTarget const& target) {
     auto node = target.node;
     if (!node) return;
+
+    if (target.isGround) {
+        if (auto gl = typeinfo_cast<GJGroundLayer*>(node)) {
+            restoreGroundLayer(gl);
+        }
+        return;
+    }
 
     if (auto customSpr = node->getChildByID(CUSTOM_SPRITE_ID)) {
         customSpr->removeFromParent();
@@ -804,6 +904,34 @@ void UiOverrideManager::applyLiveOverrideToTarget(
 ) {
     auto node = target.node;
     if (!node) return;
+
+    if (target.isGround) {
+        if (auto gl = typeinfo_cast<GJGroundLayer*>(node)) {
+            if (!ov.isActive() && !unsavedImagePath.has_value()) {
+                restoreGroundLayer(gl);
+                return;
+            }
+            std::optional<asp::fs::Path> imgPath;
+            if (ov.mode == OverrideMode::CustomImage || unsavedImagePath.has_value()) {
+                if (unsavedImagePath.has_value()) {
+                    imgPath = *unsavedImagePath;
+                } else if (!ov.customImageFile.empty()) {
+                    imgPath = getImagesDir() / ov.customImageFile;
+                }
+            }
+            applyGroundStyle(
+                gl,
+                ov.hidden,
+                ov.mode == OverrideMode::Tint,
+                ov.tintColor,
+                ov.opacity,
+                imgPath,
+                ov.keepAspectRatio,
+                true
+            );
+        }
+        return;
+    }
 
     auto state = ensureOriginalState(target);
     if (!state) return;
@@ -950,7 +1078,11 @@ void UiOverrideManager::applyLiveOverrideToTarget(
                             customSpr->setScaleY(sy * scaleMult);
                         }
                         customSpr->setOpacity(ov.opacity);
-                        parent->addChild(customSpr, node->getZOrder());
+                        int bgZ = node->getZOrder();
+                        if (target.hostLayerName == "LoadingLayer") {
+                            bgZ = std::min(bgZ - 1, -10);
+                        }
+                        parent->addChild(customSpr, bgZ);
                         return;
                     }
                 } else if (state->isMenuItemSprite) {
@@ -1059,6 +1191,7 @@ void UiOverrideManager::applyLiveOverrideToTarget(
 void UiOverrideManager::updateLiveTransform(EditableTarget const& target, UiOverride const& ov) {
     auto node = target.node;
     if (!node) return;
+    if (target.isGround) return;
 
     auto state = ensureOriginalState(target);
     if (!state) return;
@@ -1217,23 +1350,431 @@ void UiOverrideManager::enforceMenuGameBackground(CCLayer* menuGameLayer) {
     }
 }
 
+void UiOverrideManager::restoreGroundLayer(GJGroundLayer* gl) {
+    if (!gl) return;
+
+    bool wasHidden = (gl->getUserObject(GROUND_HIDDEN_KEY) != nullptr);
+    gl->setUserObject(GROUND_HIDDEN_KEY, nullptr);
+
+    auto state = typeinfo_cast<QuickUiGroundState*>(gl->getUserObject(GROUND_STATE_KEY));
+    if (gl->m_ground1Sprite) {
+        if (auto tiles = gl->m_ground1Sprite->getChildByID(CUSTOM_GROUND_TILES_ID)) {
+            tiles->removeFromParent();
+        }
+        if (state && state->origG1Texture) {
+            gl->m_ground1Sprite->setTexture(state->origG1Texture);
+            gl->m_ground1Sprite->setTextureRect(
+                state->origG1Rect,
+                state->origG1RectRotated,
+                state->origG1ContentSize
+            );
+        }
+        gl->m_ground1Sprite->setOpacity(255);
+        if (auto children = gl->m_ground1Sprite->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                if (!child || isQuickUiInternalNode(child)) continue;
+                child->setVisible(true);
+                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
+                    rgba->setOpacity(255);
+                }
+            }
+        }
+    }
+
+    if (gl->m_ground2Sprite) {
+        if (state) {
+            gl->m_ground2Sprite->setVisible(state->origG2Visible);
+        } else {
+            gl->m_ground2Sprite->setVisible(gl->m_showGround2);
+        }
+        gl->m_ground2Sprite->setOpacity(255);
+        if (auto children = gl->m_ground2Sprite->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                if (!child || isQuickUiInternalNode(child)) continue;
+                child->setVisible(true);
+                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
+                    rgba->setOpacity(255);
+                }
+            }
+        }
+    }
+
+    if (gl->m_lineSprite) {
+        gl->m_lineSprite->setVisible(true);
+        gl->m_lineSprite->setOpacity(255);
+    }
+
+    if (wasHidden) {
+        gl->setVisible(state ? state->origVisible : true);
+    }
+}
+
+void UiOverrideManager::applyGroundStyle(
+    GJGroundLayer* gl,
+    bool hidden,
+    bool useTint,
+    ccColor3B tintColor,
+    uint8_t opacity,
+    std::optional<asp::fs::Path> const& customImagePath,
+    bool keepAspectRatio,
+    bool forceRebuildTiles
+) {
+    if (!gl) return;
+
+    // Capture original ground state once so we can always cleanly restore vanilla GD ground
+    auto state = typeinfo_cast<QuickUiGroundState*>(gl->getUserObject(GROUND_STATE_KEY));
+    if (!state) {
+        state = QuickUiGroundState::create();
+        state->origVisible = gl->isVisible();
+        if (gl->m_ground1Sprite) {
+            state->origG1Texture = gl->m_ground1Sprite->getTexture();
+            state->origG1Rect = gl->m_ground1Sprite->getTextureRect();
+            state->origG1RectRotated = gl->m_ground1Sprite->isTextureRectRotated();
+            state->origG1ContentSize = gl->m_ground1Sprite->getContentSize();
+        }
+        if (gl->m_ground2Sprite) {
+            state->origG2Visible = gl->m_ground2Sprite->isVisible();
+        }
+        gl->setUserObject(GROUND_STATE_KEY, state);
+    }
+
+    // 1. Hide / show ground
+    if (hidden) {
+        gl->setUserObject(GROUND_HIDDEN_KEY, CCBool::create(true));
+        gl->setVisible(false);
+        return;
+    }
+
+    if (gl->getUserObject(GROUND_HIDDEN_KEY) != nullptr) {
+        gl->setUserObject(GROUND_HIDDEN_KEY, nullptr);
+        gl->setVisible(true);
+    }
+
+    auto tintGroundBranch = [&](CCSprite* rootSpr, ccColor3B col, GLubyte op) {
+        if (!rootSpr) return;
+        rootSpr->setColor(col);
+        rootSpr->setOpacity(op);
+        if (auto children = rootSpr->getChildren()) {
+            for (auto child : CCArrayExt<CCNode*>(children)) {
+                if (!child || isQuickUiInternalNode(child)) continue;
+                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(child)) {
+                    rgba->setColor(col);
+                    rgba->setOpacity(op);
+                }
+            }
+        }
+    };
+
+    // 2. Custom tiled scrolling image (copies side-by-side inside m_ground1Sprite so GD scrolls & wraps it identically to the real ground!)
+    if (customImagePath.has_value() && !customImagePath->empty() && gl->m_ground1Sprite) {
+        std::string desiredTag = fmt::format("{}|{}", customImagePath->string(), keepAspectRatio ? "1" : "0");
+        auto existingTiles = gl->m_ground1Sprite->getChildByID(CUSTOM_GROUND_TILES_ID);
+        bool matchesExisting = false;
+        if (existingTiles && !forceRebuildTiles) {
+            if (auto tagObj = typeinfo_cast<CCString*>(existingTiles->getUserObject(GROUND_IMG_TAG_KEY))) {
+                matchesExisting = (std::string(tagObj->m_sString) == desiredTag);
+            }
+        }
+
+        if (!matchesExisting) {
+            if (existingTiles) {
+                existingTiles->removeFromParent();
+                existingTiles = nullptr;
+            }
+
+            if (auto loadedSpr = createSpriteFromImagePath(*customImagePath)) {
+                if (auto tex = loadedSpr->getTexture()) {
+                    auto imgSz = tex->getContentSize();
+                    if (imgSz.width > 0.f && imgSz.height > 0.f) {
+                        // Measure vanilla GD ground tile pitch, anchor, height, and vertical flip directly from m_ground1Sprite!
+                        CCSprite* c0 = nullptr;
+                        CCSprite* c1 = nullptr;
+                        if (auto children = gl->m_ground1Sprite->getChildren()) {
+                            for (auto child : CCArrayExt<CCNode*>(children)) {
+                                if (!child || isQuickUiInternalNode(child)) continue;
+                                if (auto spr = typeinfo_cast<CCSprite*>(child)) {
+                                    if (!c0) c0 = spr;
+                                    else if (!c1) { c1 = spr; break; }
+                                }
+                            }
+                        }
+
+                        float stepW = (gl->m_textureWidth > 1.f) ? gl->m_textureWidth : 128.f;
+                        float tileH = stepW;
+                        CCPoint tileAnchor = { 0.f, 1.f };
+                        float startX = 0.f;
+                        float tileY = 0.f;
+                        float signY = 1.f;
+
+                        if (c0) {
+                            auto c0Sz = c0->getContentSize();
+                            tileAnchor = c0->getAnchorPoint();
+                            startX = c0->getPositionX();
+                            tileY = c0->getPositionY();
+                            if (c0->getScaleY() < 0.f) signY = -1.f;
+                            if (c0Sz.height > 1.f) {
+                                tileH = c0Sz.height * std::abs(c0->getScaleY());
+                            }
+                            if (c1) {
+                                float dx = std::abs(c1->getPositionX() - c0->getPositionX());
+                                if (dx > 1.f) stepW = dx;
+                            } else if (gl->m_textureWidth <= 1.f && c0Sz.width > 1.f) {
+                                stepW = c0Sz.width * std::abs(c0->getScaleX());
+                            }
+                        } else {
+                            auto g1Sz = gl->m_ground1Sprite->getContentSize();
+                            tileAnchor = gl->m_ground1Sprite->getAnchorPoint();
+                            if (g1Sz.height > 1.f) tileH = g1Sz.height;
+                        }
+
+                        if (stepW < 8.f) stepW = 128.f;
+                        if (tileH < 8.f) tileH = stepW;
+
+                        // Compute texture crop rect so keepAspectRatio never distorts AND still wraps with exact stepW pitch!
+                        CCRect srcRect(0.f, 0.f, imgSz.width, imgSz.height);
+                        if (keepAspectRatio) {
+                            float targetAspect = stepW / tileH;
+                            float imgAspect = imgSz.width / imgSz.height;
+                            if (imgAspect > targetAspect) {
+                                float cropW = imgSz.height * targetAspect;
+                                srcRect = CCRect((imgSz.width - cropW) * 0.5f, 0.f, cropW, imgSz.height);
+                            } else {
+                                float cropH = imgSz.width / targetAspect;
+                                srcRect = CCRect(0.f, (imgSz.height - cropH) * 0.5f, imgSz.width, cropH);
+                            }
+                        }
+
+                        auto tilesNode = CCNode::create();
+                        tilesNode->setID(CUSTOM_GROUND_TILES_ID);
+                        tilesNode->setPosition({ 0.f, 0.f });
+                        tilesNode->setUserObject(GROUND_IMG_TAG_KEY, CCString::create(desiredTag));
+
+                        auto winSize = CCDirector::get()->getWinSize();
+                        float spanW = std::max(winSize.width * 2.2f, gl->m_groundWidth + stepW * 4.f);
+                        int count = std::clamp(static_cast<int>(std::ceil(spanW / stepW)) + 4, 8, 40);
+
+                        ccColor3B tileCol = useTint ? tintColor : ccColor3B{ 255, 255, 255 };
+                        for (int i = -2; i < count; ++i) {
+                            auto tile = CCSprite::createWithTexture(tex, srcRect);
+                            if (!tile) continue;
+                            tile->setAnchorPoint(tileAnchor);
+                            tile->setPosition({ startX + static_cast<float>(i) * stepW, tileY });
+                            tile->setScaleX(stepW / srcRect.size.width);
+                            tile->setScaleY(signY * (tileH / srcRect.size.height));
+                            tile->setColor(tileCol);
+                            tile->setOpacity(opacity);
+                            tilesNode->addChild(tile);
+                        }
+
+                        gl->m_ground1Sprite->addChild(tilesNode, 10);
+                        existingTiles = tilesNode;
+                    }
+                }
+            }
+        }
+
+        if (existingTiles) {
+            // Keep vanilla tiles hidden while custom scrolling image tiles are active
+            gl->m_ground1Sprite->setTextureRect(CCRect(0.f, 0.f, 0.f, 0.f), false, state->origG1ContentSize);
+            if (auto children = gl->m_ground1Sprite->getChildren()) {
+                for (auto child : CCArrayExt<CCNode*>(children)) {
+                    if (!child || isQuickUiInternalNode(child)) continue;
+                    child->setVisible(false);
+                }
+            }
+            if (gl->m_ground2Sprite) {
+                gl->m_ground2Sprite->setVisible(false);
+            }
+
+            ccColor3B tileCol = useTint ? tintColor : ccColor3B{ 255, 255, 255 };
+            if (auto tileChildren = existingTiles->getChildren()) {
+                for (auto tc : CCArrayExt<CCNode*>(tileChildren)) {
+                    if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(tc)) {
+                        rgba->setColor(tileCol);
+                        rgba->setOpacity(opacity);
+                    }
+                }
+            }
+
+            if (gl->m_lineSprite) {
+                if (useTint) gl->m_lineSprite->setColor(tintColor);
+                gl->m_lineSprite->setOpacity(opacity);
+            }
+            return;
+        }
+    }
+
+    // 3. Vanilla ground with optional Tint / Opacity (remove any previous custom tiles)
+    if (gl->m_ground1Sprite) {
+        if (auto tiles = gl->m_ground1Sprite->getChildByID(CUSTOM_GROUND_TILES_ID)) {
+            tiles->removeFromParent();
+            if (state->origG1Texture) {
+                gl->m_ground1Sprite->setTexture(state->origG1Texture);
+                gl->m_ground1Sprite->setTextureRect(
+                    state->origG1Rect,
+                    state->origG1RectRotated,
+                    state->origG1ContentSize
+                );
+            }
+            if (auto children = gl->m_ground1Sprite->getChildren()) {
+                for (auto child : CCArrayExt<CCNode*>(children)) {
+                    if (!child || isQuickUiInternalNode(child)) continue;
+                    child->setVisible(true);
+                }
+            }
+            if (gl->m_ground2Sprite) {
+                gl->m_ground2Sprite->setVisible(state->origG2Visible);
+            }
+        }
+    }
+
+    if (useTint) {
+        tintGroundBranch(gl->m_ground1Sprite, tintColor, opacity);
+        tintGroundBranch(gl->m_ground2Sprite, tintColor, opacity);
+        if (gl->m_lineSprite) {
+            gl->m_lineSprite->setColor(tintColor);
+            gl->m_lineSprite->setOpacity(opacity);
+        }
+    }
+}
+
+void UiOverrideManager::enforceMenuGameGround(CCLayer* menuGameLayer) {
+    auto mgl = typeinfo_cast<MenuGameLayer*>(menuGameLayer);
+    if (!mgl || !mgl->m_groundLayer) return;
+
+    auto ovOpt = getOverride("MenuLayer::__ground__");
+    if (!ovOpt || !ovOpt->isActive()) return;
+    auto const& ov = *ovOpt;
+
+    std::optional<asp::fs::Path> imgPath;
+    if (ov.mode == OverrideMode::CustomImage && !ov.customImageFile.empty()) {
+        imgPath = getImagesDir() / ov.customImageFile;
+    }
+
+    applyGroundStyle(
+        mgl->m_groundLayer,
+        ov.hidden,
+        ov.mode == OverrideMode::Tint,
+        ov.tintColor,
+        ov.opacity,
+        imgPath,
+        ov.keepAspectRatio,
+        false
+    );
+}
+
+void UiOverrideManager::enforceLevelSelectGround(LevelSelectLayer* levelSelectLayer) {
+    if (!levelSelectLayer || !levelSelectLayer->m_groundLayer) return;
+
+    auto ovOpt = getOverride("LevelSelectLayer::__ground__");
+    if (!ovOpt || !ovOpt->isActive()) return;
+    auto const& ov = *ovOpt;
+
+    std::optional<asp::fs::Path> imgPath;
+    if (ov.mode == OverrideMode::CustomImage && !ov.customImageFile.empty()) {
+        imgPath = getImagesDir() / ov.customImageFile;
+    }
+
+    applyGroundStyle(
+        levelSelectLayer->m_groundLayer,
+        ov.hidden,
+        ov.mode == OverrideMode::Tint,
+        ov.tintColor,
+        ov.opacity,
+        imgPath,
+        ov.keepAspectRatio,
+        false
+    );
+}
+
 void UiOverrideManager::applyLoadingLayerOverrides(CCLayer* loadingLayer) {
     if (!loadingLayer) return;
 
     // Apply all standard LoadingLayer overrides (bg-texture, gd-logo, robtop-logo, cocos2d-logo, fmod-logo, loading-text, progress-slider)
     applyAllForLayer(loadingLayer, "LoadingLayer");
 
-    // Also handle LoadingLayer::loading-text -> TextArea fallback if user customized loading text
+    // Ensure background override still applies even if bg-texture wasn't tagged yet
+    if (auto bgOv = getOverride("LoadingLayer::__background__"); bgOv && bgOv->isActive()) {
+        if (!loadingLayer->getChildByID(CUSTOM_BG_ID)) {
+            CCNode* bgNode = loadingLayer->getChildByID("bg-texture");
+            if (!bgNode) bgNode = loadingLayer->getChildByID("background");
+            if (!bgNode) bgNode = loadingLayer->getChildByType<CCSprite>(0);
+            if (bgNode) {
+                EditableTarget bgTarget;
+                bgTarget.key = "LoadingLayer::__background__";
+                bgTarget.displayName = "Background";
+                bgTarget.node = bgNode;
+                bgTarget.container = loadingLayer;
+                bgTarget.isBackground = true;
+                bgTarget.hostLayerName = "LoadingLayer";
+                applyOverrideToTarget(bgTarget);
+            }
+        }
+    }
+
+    enforceLoadingLayerDynamicOverrides(loadingLayer);
+}
+
+void UiOverrideManager::enforceLoadingLayerDynamicOverrides(CCLayer* loadingLayer) {
+    if (!loadingLayer) return;
+
+    // Keep custom loading background visible and behind all logos/bars
+    if (auto bgOv = getOverride("LoadingLayer::__background__"); bgOv && bgOv->isActive()) {
+        CCNode* bgNode = loadingLayer->getChildByID("bg-texture");
+        if (!bgNode) bgNode = loadingLayer->getChildByID("background");
+        if (bgNode) {
+            if (bgOv->hidden) {
+                bgNode->setVisible(false);
+                if (auto cbg = loadingLayer->getChildByID(CUSTOM_BG_ID)) cbg->setVisible(false);
+            } else if (bgOv->mode == OverrideMode::CustomImage) {
+                bgNode->setVisible(false);
+                if (auto cbg = loadingLayer->getChildByID(CUSTOM_BG_ID)) {
+                    cbg->setVisible(true);
+                    cbg->setZOrder(std::min(bgNode->getZOrder() - 1, -10));
+                }
+            } else if (bgOv->mode == OverrideMode::Tint) {
+                if (auto rgba = typeinfo_cast<CCRGBAProtocol*>(bgNode)) {
+                    rgba->setColor(bgOv->tintColor);
+                    rgba->setOpacity(bgOv->opacity);
+                }
+            }
+        }
+    }
+
+    // Keep LoadingLayer::loading-text applied on BOTH m_caption ("loading-text") and m_textArea ("text-area")
     if (auto ovOpt = getOverride("LoadingLayer::loading-text"); ovOpt && ovOpt->isActive()) {
-        if (auto textArea = typeinfo_cast<TextArea*>(loadingLayer->getChildByID("text-area"))) {
-            if (!ovOpt->customText.empty()) {
-                textArea->setString(ovOpt->customText);
+        auto ll = typeinfo_cast<LoadingLayer*>(loadingLayer);
+        CCLabelBMFont* caption = typeinfo_cast<CCLabelBMFont*>(loadingLayer->getChildByID("loading-text"));
+        if (!caption && ll) caption = ll->m_caption;
+
+        TextArea* textArea = typeinfo_cast<TextArea*>(loadingLayer->getChildByID("text-area"));
+        if (!textArea && ll) textArea = ll->m_textArea;
+
+        if (ovOpt->hidden) {
+            if (caption) caption->setVisible(false);
+            if (textArea) textArea->setVisible(false);
+        } else {
+            if (caption) {
+                if (!ovOpt->customFont.empty()) {
+                    std::string resolved = GlobalStudioManager::get().resolveFontPath(ovOpt->customFont);
+                    GlobalStudioManager::FontHookBypassGuard guard;
+                    caption->setFntFile(resolved.c_str());
+                }
+                if (!ovOpt->customText.empty()) {
+                    GlobalStudioManager::TextHookBypassGuard textGuard;
+                    caption->setString(ovOpt->customText.c_str());
+                    caption->setVisible(true);
+                    if (textArea) textArea->setVisible(false);
+                }
+                if (ovOpt->mode == OverrideMode::Tint) {
+                    caption->setColor(ovOpt->tintColor);
+                    caption->setOpacity(ovOpt->opacity);
+                }
             }
-            if (ovOpt->mode == OverrideMode::Tint) {
-                applyTintRecursive(textArea, ovOpt->tintColor, ovOpt->opacity);
-            }
-            if (ovOpt->hidden) {
-                textArea->setVisible(false);
+            if (textArea && ovOpt->customText.empty()) {
+                if (ovOpt->mode == OverrideMode::Tint) {
+                    applyTintRecursive(textArea, ovOpt->tintColor, ovOpt->opacity);
+                }
             }
         }
     }
@@ -1290,6 +1831,7 @@ CCRect UiOverrideManager::getWorldBoundingBox(CCNode* node) {
 
 std::string UiOverrideManager::prettifyName(std::string const& rawId) {
     if (rawId == "__background__" || rawId == "bg-texture") return "Background";
+    if (rawId == "__ground__") return "Ground";
     if (rawId == "main-title" || rawId == "gd-logo") return "Geometry Dash Logo";
     if (rawId == "robtop-logo") return "RobTop Games Logo";
     if (rawId == "cocos2d-logo") return "Cocos2d Logo";
@@ -1352,18 +1894,35 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         return idx == 0 ? base : fmt::format("{}#{}", base, idx);
     };
 
-    // 1. Background target (works on MenuLayer, LoadingLayer, standard CCLayers, and FLAlertLayer popups!)
+    // 1. Background & Ground targets (MenuLayer, LevelSelectLayer, LoadingLayer, standard CCLayers, popups)
     CCNode* bgNode = nullptr;
+    GJGroundLayer* groundNode = nullptr;
     if (layerName == "MenuLayer") {
         CCNode* bgLayer = container->getChildByID("main-menu-bg");
         if (!bgLayer) bgLayer = container->getChildByType<MenuGameLayer>(0);
         if (bgLayer) {
             bgNode = bgLayer->getChildByID("background");
             if (!bgNode) bgNode = bgLayer->getChildByType<CCSprite>(0);
+            if (auto mgl = typeinfo_cast<MenuGameLayer*>(bgLayer)) {
+                groundNode = mgl->m_groundLayer;
+            }
+            if (!groundNode) {
+                groundNode = bgLayer->getChildByType<GJGroundLayer>(0);
+            }
+        }
+    } else if (layerName == "LevelSelectLayer") {
+        bgNode = container->getChildByID("background");
+        if (auto ls = typeinfo_cast<LevelSelectLayer*>(container)) {
+            if (!bgNode) bgNode = ls->m_backgroundSprite;
+            groundNode = ls->m_groundLayer;
+        }
+        if (!groundNode) {
+            groundNode = container->getChildByType<GJGroundLayer>(0);
         }
     } else if (layerName == "LoadingLayer") {
         bgNode = container->getChildByID("bg-texture");
         if (!bgNode) bgNode = container->getChildByID("background");
+        if (!bgNode) bgNode = container->getChildByType<CCSprite>(0);
     } else {
         bgNode = container->getChildByID("background");
         if (!bgNode) bgNode = container->getChildByType<CCScale9Sprite>(0);
@@ -1378,6 +1937,17 @@ std::vector<EditableTarget> UiOverrideManager::discoverEditableTargets(
         bgTarget.isBackground = true;
         bgTarget.hostLayerName = layerName;
         targets.push_back(std::move(bgTarget));
+    }
+
+    if (groundNode) {
+        EditableTarget groundTarget;
+        groundTarget.key = makeUniqueKey(layerName + "::__ground__");
+        groundTarget.displayName = "Ground";
+        groundTarget.node = groundNode;
+        groundTarget.container = container;
+        groundTarget.isGround = true;
+        groundTarget.hostLayerName = layerName;
+        targets.push_back(std::move(groundTarget));
     }
 
     auto winSize = CCDirector::get()->getWinSize();

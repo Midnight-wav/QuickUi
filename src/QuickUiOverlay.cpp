@@ -194,6 +194,15 @@ void QuickUiOverlay::buildToolbar() {
     bgBtn->setID("quickui.quickui/edit-background-btn");
     toolbarMenu->addChild(bgBtn);
 
+    // 2b. "Ground" button on screens with a scrolling GJGroundLayer (Home Screen & Main Levels)
+    if (isHome || m_layerName == "LevelSelectLayer") {
+        auto grSpr = ButtonSprite::create("Ground", "goldFont.fnt", "GJ_button_02.png", 0.7f);
+        grSpr->setScale(0.52f);
+        auto grBtn = CCMenuItemSpriteExtra::create(grSpr, this, menu_selector(QuickUiOverlay::onEditGround));
+        grBtn->setID("quickui.quickui/edit-ground-btn");
+        toolbarMenu->addChild(grBtn);
+    }
+
     // 3. "Global" button (Difficulty Faces, Coins, Global Fonts, Audio/Jukebox, Level Packs, Cloud Sync!)
     auto globSpr = ButtonSprite::create("Global", "goldFont.fnt", "GJ_button_03.png", 0.7f);
     globSpr->setScale(0.52f);
@@ -247,6 +256,7 @@ void QuickUiOverlay::rebuildMarkers() {
     m_markersMenu->removeAllChildren();
     m_targets.clear();
     m_backgroundTarget.reset();
+    m_groundTarget.reset();
 
     auto discovered = UiOverrideManager::discoverEditableTargets(m_targetContainer, m_layerName);
 
@@ -279,6 +289,10 @@ void QuickUiOverlay::rebuildMarkers() {
     for (auto& target : discovered) {
         if (target.isBackground) {
             m_backgroundTarget = target;
+            continue;
+        }
+        if (target.isGround) {
+            m_groundTarget = target;
             continue;
         }
 
@@ -423,6 +437,19 @@ void QuickUiOverlay::onEditBackground(CCObject*) {
     }
 
     if (auto popup = ChangeUiPopup::create(*m_backgroundTarget, [this]() {
+        this->refresh();
+    })) {
+        popup->show();
+    }
+}
+
+void QuickUiOverlay::onEditGround(CCObject*) {
+    if (!m_groundTarget) {
+        Notification::create("No editable ground found on this menu", NotificationIcon::Warning)->show();
+        return;
+    }
+
+    if (auto popup = ChangeUiPopup::create(*m_groundTarget, [this]() {
         this->refresh();
     })) {
         popup->show();

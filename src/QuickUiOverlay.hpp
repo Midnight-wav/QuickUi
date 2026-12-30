@@ -36,6 +36,7 @@ protected:
     void onEditTarget(size_t index);
     void onAddElement(cocos2d::CCObject*);
     void onEditBackground(cocos2d::CCObject*);
+    void onEditGround(cocos2d::CCObject*);
     void onEditLoadingScreen(cocos2d::CCObject*);
     void onOpenGlobalStudio(cocos2d::CCObject*);
     void onOpenWorkshop(cocos2d::CCObject*);
@@ -53,6 +54,7 @@ protected:
 
     std::vector<EditableTarget> m_targets;
     std::optional<EditableTarget> m_backgroundTarget;
+    std::optional<EditableTarget> m_groundTarget;
 
     struct LockedMenuState {
         geode::Ref<cocos2d::CCMenu> menu;

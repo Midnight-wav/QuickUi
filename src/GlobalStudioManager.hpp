@@ -226,6 +226,7 @@ public:
 
     // Applied by PlayLayer & PlayerObject hooks
     void applyToPlayLayer(PlayLayer* pl);
+    void enforcePlayLayerGround(PlayLayer* pl);
     void applyToPlayerObject(PlayerObject* player, PlayLayer* pl);
 
     // Applied by LevelPage, LevelInfoLayer & LevelCell hooks (rename levels, hide coins, custom %)

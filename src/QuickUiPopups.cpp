@@ -176,7 +176,10 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     ciTitle->setPosition({ 242.f, 103.f });
     m_mainLayer->addChild(ciTitle);
 
-    auto ciDesc = CCLabelBMFont::create("Replace with PNG/JPG &\nadjust live size!", "chatFont.fnt");
+    auto ciDesc = CCLabelBMFont::create(
+        m_target.isGround ? "Tiles & scrolls like\nthe real GD ground!" : "Replace with PNG/JPG &\nadjust live size!",
+        "chatFont.fnt"
+    );
     ciDesc->setScale(0.58f);
     ciDesc->setAnchorPoint({ 0.f, 1.f });
     ciDesc->setPosition({ 242.f, 95.f });
@@ -193,8 +196,12 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
             statusText = fmt::format("Status: Tint #{}", cc3bToHexString(ovOpt->tintColor));
             statusColor = { 120, 255, 175 };
         } else if (ovOpt->mode == OverrideMode::CustomImage) {
-            int pct = static_cast<int>(std::lround(ovOpt->scaleMultiplier * 100.f));
-            statusText = fmt::format("Status: Custom Image ({}%)", pct);
+            if (m_target.isGround) {
+                statusText = "Status: Tiled Custom Image";
+            } else {
+                int pct = static_cast<int>(std::lround(ovOpt->scaleMultiplier * 100.f));
+                statusText = fmt::format("Status: Custom Image ({}%)", pct);
+            }
             statusColor = { 120, 230, 255 };
         } else {
             statusText = "Status: Customized";
@@ -219,7 +226,18 @@ bool ChangeUiPopup::init(EditableTarget target, OnUiChangedCallback onChanged) {
     );
     m_mainLayer->addChild(actionMenu, 5);
 
-    if (!m_target.isBackground) {
+    if (m_target.isGround) {
+        bool isHidden = ovOpt && ovOpt->hidden;
+        auto hideSpr = ButtonSprite::create(
+            isHidden ? "Show Ground" : "Hide Ground",
+            "goldFont.fnt",
+            isHidden ? "GJ_button_01.png" : "GJ_button_04.png",
+            0.72f
+        );
+        hideSpr->setScale(0.70f);
+        auto hideBtn = CCMenuItemSpriteExtra::create(hideSpr, this, menu_selector(ChangeUiPopup::onToggleHidden));
+        actionMenu->addChild(hideBtn);
+    } else if (!m_target.isBackground) {
         auto tfSpr = ButtonSprite::create("Move / Size / Rotate", "goldFont.fnt", "GJ_button_05.png", 0.72f);
         tfSpr->setScale(0.68f);
         auto tfBtn = CCMenuItemSpriteExtra::create(tfSpr, this, menu_selector(ChangeUiPopup::onTransform));

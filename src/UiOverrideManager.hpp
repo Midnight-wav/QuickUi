@@ -55,6 +55,7 @@ struct EditableTarget {
     cocos2d::CCNode* node = nullptr;
     cocos2d::CCNode* container = nullptr;
     bool isBackground = false;
+    bool isGround = false;
     bool isCustomElement = false;
     std::string customElementId;
     std::string hostLayerName;
@@ -112,7 +113,24 @@ public:
     void resetAllForLayer(cocos2d::CCNode* container, std::string const& layerName);
 
     void enforceMenuGameBackground(cocos2d::CCLayer* menuGameLayer);
+    void enforceMenuGameGround(cocos2d::CCLayer* menuGameLayer);
+    void enforceLevelSelectGround(LevelSelectLayer* levelSelectLayer);
+
+    // Shared scrolling-tile ground renderer used by MenuGameLayer, LevelSelectLayer, and PlayLayer
+    static void restoreGroundLayer(GJGroundLayer* gl);
+    static void applyGroundStyle(
+        GJGroundLayer* gl,
+        bool hidden,
+        bool useTint,
+        cocos2d::ccColor3B tintColor,
+        uint8_t opacity,
+        std::optional<asp::fs::Path> const& customImagePath,
+        bool keepAspectRatio = true,
+        bool forceRebuildTiles = false
+    );
+
     void applyLoadingLayerOverrides(cocos2d::CCLayer* loadingLayer);
+    void enforceLoadingLayerDynamicOverrides(cocos2d::CCLayer* loadingLayer);
     void cleanupRecycledLevelPage(LevelPage* page);
     void applyOverridesForLevelPage(LevelPage* page, cocos2d::CCNode* container = nullptr);
 

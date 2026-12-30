@@ -28,6 +28,7 @@
 #include <Geode/modify/EditLevelLayer.hpp>
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJGarageLayer.hpp>
+#include <Geode/modify/GJGroundLayer.hpp>
 #include <Geode/modify/GJShopLayer.hpp>
 #include <Geode/modify/GameManager.hpp>
 #include <Geode/modify/GauntletSelectLayer.hpp>
@@ -432,8 +433,13 @@ void attachQuickUiToContainer(CCNode* container, std::string const& layerName, b
 // ============================================================================
 
 class $modify(QuickUiLoadingLayer, LoadingLayer) {
+    struct Fields {
+        bool m_reRenderedAfterAssets = false;
+    };
+
     static void onModify(auto& self) {
-        (void)self.setHookPriority("LoadingLayer::init", -100);
+        (void)self.setHookPriorityPost("LoadingLayer::init", Priority::Last);
+        (void)self.setHookPriorityPost("LoadingLayer::loadAssets", Priority::Last);
     }
 
     bool init(bool refresh) {
@@ -443,10 +449,19 @@ class $modify(QuickUiLoadingLayer, LoadingLayer) {
         ScriptManager::get().attachRunnerToLayer(this, "LoadingLayer");
         return true;
     }
+
+    void loadAssets() {
+        LoadingLayer::loadAssets();
+        UiOverrideManager::get().enforceLoadingLayerDynamicOverrides(this);
+        if (m_loadStep >= 1 && !m_fields->m_reRenderedAfterAssets) {
+            m_fields->m_reRenderedAfterAssets = true;
+            CustomContentManager::get().renderElementsForLayer(this, "LoadingLayer");
+        }
+    }
 };
 
 // ============================================================================
-// Main Menu & Animated Background Hooks
+// Main Menu & Animated Background / Ground Hooks
 // ============================================================================
 
 class $modify(QuickUiMenuLayer, MenuLayer) {
@@ -465,12 +480,14 @@ class $modify(QuickUiMenuGameLayer, MenuGameLayer) {
     bool init() {
         if (!MenuGameLayer::init()) return false;
         UiOverrideManager::get().enforceMenuGameBackground(this);
+        UiOverrideManager::get().enforceMenuGameGround(this);
         return true;
     }
 
     void update(float dt) {
         MenuGameLayer::update(dt);
         UiOverrideManager::get().enforceMenuGameBackground(this);
+        UiOverrideManager::get().enforceMenuGameGround(this);
     }
 };
 
@@ -601,7 +618,13 @@ class $modify(QuickUiLevelSelectLayer, LevelSelectLayer) {
         }
 
         attachQuickUiToContainer(this, "LevelSelectLayer");
+        UiOverrideManager::get().enforceLevelSelectGround(this);
         return true;
+    }
+
+    void scrollLayerMoved(CCPoint position) {
+        LevelSelectLayer::scrollLayerMoved(position);
+        UiOverrideManager::get().enforceLevelSelectGround(this);
     }
 
     ccColor3B colorForPage(int page) {
@@ -1369,6 +1392,27 @@ class $modify(QuickUiPlayLayer, PlayLayer) {
     void resetLevel() {
         PlayLayer::resetLevel();
         GlobalStudioManager::get().applyToPlayLayer(this);
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        GlobalStudioManager::get().enforcePlayLayerGround(this);
+    }
+};
+
+class $modify(QuickUiGroundLayer, GJGroundLayer) {
+    void showGround() {
+        GJGroundLayer::showGround();
+        if (this->getUserObject("quickui.quickui/ground-hidden")) {
+            this->setVisible(false);
+        }
+    }
+
+    void fadeInGround(float duration) {
+        GJGroundLayer::fadeInGround(duration);
+        if (this->getUserObject("quickui.quickui/ground-hidden")) {
+            this->setVisible(false);
+        }
     }
 };
 

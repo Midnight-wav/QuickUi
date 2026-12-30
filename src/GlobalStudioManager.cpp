@@ -1439,35 +1439,23 @@ void GlobalStudioManager::applyToPlayLayer(PlayLayer* pl) {
     auto cfg = getEffectiveLevelConfig(pl->m_level);
     if (!cfg.isActive()) return;
 
-    // 1. Ground visibility / tint / custom texture
+    // 1. Ground visibility / tint / tiled scrolling custom image
     auto applyGround = [&](GJGroundLayer* gl) {
         if (!gl) return;
-        if (cfg.hideGround) {
-            gl->setVisible(false);
-            return;
-        }
-        if (cfg.useGroundTint) {
-            setNodeColorSafe(gl->m_ground1Sprite, cfg.groundTint);
-            setNodeColorSafe(gl->m_ground2Sprite, cfg.groundTint);
-            setNodeColorSafe(gl->m_lineSprite, cfg.groundTint);
-        }
+        std::optional<asp::fs::Path> imgPath;
         if (!cfg.customGroundImage.empty()) {
-            if (auto gSpr = UiOverrideManager::createSpriteFromImagePath(getLevelAssetsDir() / cfg.customGroundImage)) {
-                if (auto tex = gSpr->getTexture()) {
-                    auto applyTexToGroundSpr = [&](CCSprite* target) {
-                        if (!target) return;
-                        auto sz = tex->getContentSize();
-                        if (sz.width > 0.f && sz.height > 0.f) {
-                            target->setTexture(tex);
-                            target->setTextureRect(CCRect(0.f, 0.f, sz.width, sz.height), false, sz);
-                            if (cfg.useGroundTint) target->setColor(cfg.groundTint);
-                        }
-                    };
-                    applyTexToGroundSpr(gl->m_ground1Sprite);
-                    applyTexToGroundSpr(gl->m_ground2Sprite);
-                }
-            }
+            imgPath = getLevelAssetsDir() / cfg.customGroundImage;
         }
+        UiOverrideManager::applyGroundStyle(
+            gl,
+            cfg.hideGround,
+            cfg.useGroundTint,
+            cfg.groundTint,
+            255,
+            imgPath,
+            true,
+            false
+        );
     };
     applyGround(pl->m_groundLayer);
     applyGround(pl->m_groundLayer2);
@@ -1501,6 +1489,34 @@ void GlobalStudioManager::applyToPlayLayer(PlayLayer* pl) {
     // 3. Player icons (Player 1 and Player 2 for dual mode!)
     applyToPlayerObject(pl->m_player1, pl);
     applyToPlayerObject(pl->m_player2, pl);
+}
+
+void GlobalStudioManager::enforcePlayLayerGround(PlayLayer* pl) {
+    if (!pl || !pl->m_level) return;
+
+    auto cfg = getEffectiveLevelConfig(pl->m_level);
+    if (!cfg.hideGround && !cfg.useGroundTint && cfg.customGroundImage.empty()) return;
+
+    std::optional<asp::fs::Path> imgPath;
+    if (!cfg.customGroundImage.empty()) {
+        imgPath = getLevelAssetsDir() / cfg.customGroundImage;
+    }
+
+    auto enforce = [&](GJGroundLayer* gl) {
+        if (!gl) return;
+        UiOverrideManager::applyGroundStyle(
+            gl,
+            cfg.hideGround,
+            cfg.useGroundTint,
+            cfg.groundTint,
+            255,
+            imgPath,
+            true,
+            false
+        );
+    };
+    enforce(pl->m_groundLayer);
+    enforce(pl->m_groundLayer2);
 }
 
 void GlobalStudioManager::applyToPlayerObject(PlayerObject* player, PlayLayer* pl) {
