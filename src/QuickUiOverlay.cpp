@@ -5,6 +5,7 @@
 #include "GlobalStudioPopups.hpp"
 #include "KeybindPopups.hpp"
 #include "LoadingScreenEditorLayer.hpp"
+#include "NewYearEventManager.hpp"
 #include "QuickUiPopups.hpp"
 #include "WorkshopManager.hpp"
 
@@ -15,6 +16,7 @@
 #include <Geode/binding/LevelInfoLayer.hpp>
 #include <Geode/binding/LevelPage.hpp>
 #include <Geode/binding/LevelSelectLayer.hpp>
+#include <Geode/binding/MenuLayer.hpp>
 #include <Geode/ui/NineSlice.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <Geode/utils/cocos.hpp>
@@ -232,6 +234,15 @@ void QuickUiOverlay::buildToolbar() {
         auto ldBtn = CCMenuItemSpriteExtra::create(ldSpr, this, menu_selector(QuickUiOverlay::onEditLoadingScreen));
         ldBtn->setID("quickui.quickui/edit-loading-btn");
         toolbarMenu->addChild(ldBtn);
+
+        // Exclusive New Year's 2027 Event Test button — ONLY visible to lucaslucas909!
+        if (NewYearEventManager::isAuthorizedTester()) {
+            auto nySpr = ButtonSprite::create("Test 2027", "goldFont.fnt", "GJ_button_01.png", 0.7f);
+            nySpr->setScale(0.52f);
+            auto nyBtn = CCMenuItemSpriteExtra::create(nySpr, this, menu_selector(QuickUiOverlay::onTestNewYear2027));
+            nyBtn->setID("quickui.quickui/test-2027-btn");
+            toolbarMenu->addChild(nyBtn);
+        }
     } else if (isLevelScreen) {
         auto lpSpr = ButtonSprite::create("Level Pack", "goldFont.fnt", "GJ_button_05.png", 0.7f);
         lpSpr->setScale(0.52f);
@@ -498,6 +509,23 @@ void QuickUiOverlay::onOpenKeybinds(CCObject*) {
     if (auto popup = KeybindsPopup::create()) {
         popup->show();
     }
+}
+
+void QuickUiOverlay::onTestNewYear2027(CCObject*) {
+    if (!NewYearEventManager::isAuthorizedTester()) return;
+
+    auto menuLayer = typeinfo_cast<MenuLayer*>(m_targetContainer);
+    if (!menuLayer) return;
+
+    Ref<MenuLayer> safeMenu = menuLayer;
+    // Exit Edit Mode cleanly first so the Home Screen is unlocked and clean for the cinematic!
+    onDone(nullptr);
+
+    geode::queueInMainThread([safeMenu]() {
+        if (safeMenu && safeMenu->getParent()) {
+            NewYearEventManager::get().startEventOnMenuLayer(safeMenu, 60, true);
+        }
+    });
 }
 
 void QuickUiOverlay::onOpenLevelStudio(CCObject*) {

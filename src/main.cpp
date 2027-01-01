@@ -4,6 +4,7 @@
 #include "GlobalStudioPopups.hpp"
 #include "KeybindManager.hpp"
 #include "KeybindPopups.hpp"
+#include "NewYearEventManager.hpp"
 #include "QuickUiOverlay.hpp"
 #include "ScriptManager.hpp"
 #include "UiOverrideManager.hpp"
@@ -347,6 +348,9 @@ void attachQuickUiToMenuLayer(MenuLayer* layer) {
         }
         return false;
     });
+
+    // Attach local-timezone New Year's 2027 live event watcher
+    NewYearEventManager::get().attachWatcherToMenuLayer(layer);
 
     // Check GitHub once per launch for newer QuickUi updates
     UpdateChecker::get().checkOnStartup();

@@ -41,6 +41,7 @@ protected:
     void onOpenGlobalStudio(cocos2d::CCObject*);
     void onOpenWorkshop(cocos2d::CCObject*);
     void onOpenKeybinds(cocos2d::CCObject*);
+    void onTestNewYear2027(cocos2d::CCObject*);
     void onOpenLevelStudio(cocos2d::CCObject*);
     void onResetAll(cocos2d::CCObject*);
     void onDone(cocos2d::CCObject*);

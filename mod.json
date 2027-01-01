@@ -8,7 +8,7 @@
 	},
 	"id": "quickui.quickui",
 	"name": "QuickUi",
-	"version": "v5.3.1",
+	"version": "v5.4.0",
 	"early-load": true,
 	"developer": "Midnight.wav",
 	"description": "Ultimate in-game Geometry Dash UI, Keybinds Studio, Texture Pack Workshop & Scratch Block Studio: bind keys to open any level, chest, comments, auto-like/dislike, or GD/QuickUi menu, export/load .qui packs, publish on the live Workshop, and script UI animations!",
